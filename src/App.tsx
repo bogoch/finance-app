@@ -19,7 +19,7 @@ export type Ctx = {
   data: Data
   setData: (d: Data) => void
   run: (fn: () => Promise<void>) => Promise<void>
-  go: (r: Route, query?: string) => void
+  go: (r: Route, query?: string, month?: string) => void
 }
 
 export function App() {
@@ -30,6 +30,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null)
   const [needAuth, setNeedAuth] = useState(!storedToken())
   const [txQuery, setTxQuery] = useState('')
+  const [txMonth, setTxMonth] = useState('')
   const busyRef = useRef(false)
   busyRef.current = busy
   const dataRef = useRef(data)
@@ -96,8 +97,9 @@ export function App() {
   refreshRef.current = refresh
   const pull = usePullToRefresh(() => { if (!busyRef.current) refreshRef.current() })
 
-  const go = (r: Route, query = '') => {
+  const go = (r: Route, query = '', month = '') => {
     setTxQuery(query)
+    setTxMonth(month)
     location.hash = r === 'home' ? '#/' : `#/${r}`
   }
 
@@ -151,7 +153,7 @@ export function App() {
         </div>
       )}
       <main class="content">
-        <Screen route={route} ctx={ctx} txQuery={txQuery} />
+        <Screen route={route} ctx={ctx} txQuery={txQuery} txMonth={txMonth} />
       </main>
       <nav class="tabbar">
         {(
@@ -174,10 +176,10 @@ export function App() {
   )
 }
 
-function Screen({ route, ctx, txQuery }: { route: Route; ctx: Ctx; txQuery: string }) {
+function Screen({ route, ctx, txQuery, txMonth }: { route: Route; ctx: Ctx; txQuery: string; txMonth: string }) {
   const txs = useMemo(() => txsOf(ctx.data), [ctx.data])
-  if (route === 'tx') return <Transactions ctx={ctx} txs={txs} initialCategory={txQuery} />
-  if (route === 'months') return <Months txs={txs} />
+  if (route === 'tx') return <Transactions ctx={ctx} txs={txs} initialCategory={txQuery} initialMonth={txMonth} />
+  if (route === 'months') return <Months txs={txs} ctx={ctx} />
   if (route === 'recurring') return <Recurring txs={txs} cats={ctx.data.settings.categories} />
   if (route === 'settings') return <SettingsScreen ctx={ctx} txs={txs} />
   return <Home ctx={ctx} txs={txs} />

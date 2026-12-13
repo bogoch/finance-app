@@ -271,6 +271,42 @@ export function monthlyFlow(txs: Tx[], lastMonth: string, count: number) {
   })
 }
 
+export type Insight = { icon: string; text: string }
+
+/** A few plain-language facts about this month. */
+export function insights(txs: Tx[], today: string): Insight[] {
+  const cur = monthKey(today)
+  const month = txs.filter((t) => monthKey(t.date) === cur && t.amount < 0 && isSpending(t))
+  const out: Insight[] = []
+  if (!month.length) return out
+  const biggest = month.reduce((a, b) => (b.amount < a.amount ? b : a))
+  out.push({ icon: 'top', text: `ההוצאה הגדולה החודש: ₪${fmt(-biggest.amount)} ב-${displayName(biggest.description)}` })
+  const counts = new Map<string, Tx[]>()
+  for (const t of month) counts.set(t.merchant, [...(counts.get(t.merchant) ?? []), t])
+  const [, freq] = [...counts].sort((a, b) => b[1].length - a[1].length)[0]
+  if (freq.length >= 3) {
+    const sum = freq.reduce((s, t) => s - t.amount, 0)
+    out.push({ icon: 'repeat', text: `הכי הרבה ביקורים: ${displayName(freq[0].description)}, ${freq.length} פעמים החודש (₪${fmt(Math.round(sum))})` })
+  }
+  // Weekday pattern over the last 90 days.
+  const recent = txs.filter((t) => daysBetween(t.date, today) <= 90 && t.amount < 0 && isSpending(t))
+  if (recent.length >= 20) {
+    const per = new Array(7).fill(0)
+    for (const t of recent) per[new Date(t.date + 'T12:00:00Z').getUTCDay()] -= t.amount
+    const total = per.reduce((a, b) => a + b, 0)
+    const top = per.indexOf(Math.max(...per))
+    const share = per[top] / total
+    if (share >= 0.22) {
+      const days = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת']
+      out.push({ icon: 'calendar', text: `${Math.round(share * 100)}% מההוצאות שלך ב-3 החודשים האחרונים היו בימי ${days[top]}` })
+    }
+  }
+  const day = Number(today.slice(8, 10))
+  const total = month.reduce((s, t) => s - t.amount, 0)
+  out.push({ icon: 'pace', text: `בממוצע ₪${fmt(Math.round(total / day))} ליום החודש` })
+  return out
+}
+
 export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: string; date: string }
 
 export const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000

@@ -269,7 +269,8 @@ button.tx-row:active { background: var(--surface-2); }
 .upcoming-note a { color: var(--brand); }
 
 @media (min-width: 1000px) {
-  .home-grid { grid-template-areas: "pace cats" "recent cats"; }
+  .home-grid { grid-template-areas: "pace cats" "recent insights" "recent ."; }
+  .home-grid .area-insights { grid-area: insights; }
   .home-grid .area-pace { grid-area: pace; }
   .home-grid .area-cats { grid-area: cats; }
   .home-grid .area-recent { grid-area: recent; }
@@ -301,3 +302,21 @@ button.tx-row:active { background: var(--surface-2); }
 .pull { display: flex; align-items: flex-end; justify-content: center; overflow: hidden; transition: block-size 0.15s; }
 .pull span { color: var(--text-2); padding-block-end: 8px; transition: transform 0.2s, color 0.2s; }
 .pull span.ready { color: var(--brand); transform: rotate(180deg); }
+.cmp tr.clickable { cursor: pointer; }
+.cmp tr.clickable:active td { background: var(--surface-2); }
+
+.insights { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.insights li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.45; }
+.ins-icon { flex: none; inline-size: 32px; block-size: 32px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--brand) 12%, transparent); color: var(--brand); }
+
+.acc-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.acc-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 10px 0; border-block-end: 1px solid var(--line); }
+.acc-name { font-weight: 600; }
+.acc-meta { color: var(--text-2); font-size: 0.85rem; display: inline-flex; align-items: center; gap: 4px; }
+.acc-meta.warn { color: var(--warn-ink); }
+
+.cat-label { display: flex; align-items: center; gap: 8px; min-inline-size: 0; overflow-wrap: anywhere; }
+.cat-label .dot { flex: none; }
+.row-actions { display: flex; gap: 2px; flex: none; min-inline-size: 124px; justify-content: flex-start; }
+.icon-btn.small.danger { color: var(--up); }
+.icon-btn.small { inline-size: 40px; block-size: 40px; }

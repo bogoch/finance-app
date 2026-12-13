@@ -25,10 +25,10 @@ export function TxRow({ tx, cats, onClick }: { tx: Tx; cats: string[]; onClick?:
   )
 }
 
-export function Transactions({ ctx, txs, initialCategory }: { ctx: Ctx; txs: Tx[]; initialCategory: string }) {
+export function Transactions({ ctx, txs, initialCategory, initialMonth = '' }: { ctx: Ctx; txs: Tx[]; initialCategory: string; initialMonth?: string }) {
   const today = todayIso()
   const [q, setQ] = useState('')
-  const [month, setMonth] = useState(initialCategory ? monthKey(today) : '')
+  const [month, setMonth] = useState(initialMonth || (initialCategory ? monthKey(today) : ''))
   const [cat, setCat] = useState(initialCategory)
   const [account, setAccount] = useState('')
   const [open, setOpen] = useState<Tx | null>(null)

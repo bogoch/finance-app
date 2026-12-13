@@ -1,7 +1,7 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, byCategory, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
+import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, byCategory, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
@@ -146,4 +146,12 @@ test('large alert skips a big bill that comes every month', () => {
   const large = findAlerts(txs, '2026-03-10', 500).filter((a) => a.kind === 'large').map((a) => a.text)
   assert.equal(large.length, 1)
   assert.ok(large[0].includes('מקרר'))
+})
+
+test('insights: biggest, most frequent, daily average', () => {
+  const txs = rowsToTxs([H, row('01/03/2026', -500, 'מקרר'), row('02/03/2026', -10, 'קפה'), row('03/03/2026', -10, 'קפה'), row('04/03/2026', -10, 'קפה')], new Map())
+  const t = insights(txs, '2026-03-10').map((i) => i.text)
+  assert.ok(t[0].includes('מקרר'))
+  assert.ok(t[1].includes('3 פעמים'))
+  assert.ok(t[t.length - 1].includes('₪53'))
 })

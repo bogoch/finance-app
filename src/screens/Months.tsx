@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'preact/hooks'
 import { addMonths, monthKey, monthlyFlow, monthlyTotals, type Tx } from '../lib/model.ts'
+import type { Ctx } from '../App.tsx'
 import { Card, Money, monthName, todayIso } from '../ui.tsx'
 
-export function Months({ txs }: { txs: Tx[] }) {
+export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
   const current = monthKey(todayIso())
   const months = useMemo(() => monthlyTotals(txs, current, 6), [txs, current])
   const [sel, setSel] = useState(current)
@@ -69,7 +70,7 @@ export function Months({ txs }: { txs: Tx[] }) {
               const avg = prev3.get(c.category) ?? 0
               const diff = avg > 0 ? (c.total - avg) / avg : null
               return (
-                <tr>
+                <tr class="clickable" onClick={() => ctx.go('tx', c.category, selected.month)}>
                   <td>{c.category}</td>
                   <td><Money value={Math.round(c.total)} /></td>
                   <td>

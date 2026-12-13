@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, monthKey, monthToDate, type Tx } from '../lib/model.ts'
+import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, insights, monthKey, monthToDate, type Tx } from '../lib/model.ts'
 import { findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
@@ -35,6 +35,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     [txs, today, cur],
   )
   const upcomingTotal = upcoming.reduce((s, r) => s + r.amount, 0)
+  const facts = useMemo(() => insights(txs, today), [txs, today])
   const [open, setOpen] = useState<Tx | null>(null)
   const updated = since(lastRun)
   const max = Math.max(...cats.map((c) => c.total), 1)
@@ -112,6 +113,16 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
             ))}
           </ul>
         </Card>
+
+        {facts.length > 0 && (
+          <Card title="שווה לדעת" class="area-insights">
+            <ul class="insights">
+              {facts.map((f) => (
+                <li><span class="ins-icon"><Icon name={f.icon} size={18} /></span><span>{f.text}</span></li>
+              ))}
+            </ul>
+          </Card>
+        )}
 
         <Card title="עסקאות אחרונות" class="area-recent" action={<a class="pill" href="#/tx">הכל</a>}>
           <ul class="tx-list">

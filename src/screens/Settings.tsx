@@ -4,7 +4,7 @@ import type { Ctx } from '../App.tsx'
 import { OTHER, type Settings, type Tx } from '../lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
-import { Card, Icon, Money } from '../ui.tsx'
+import { Card, Icon, Money, catColor, todayIso } from '../ui.tsx'
 
 export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const s = ctx.data.settings
@@ -37,6 +37,7 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   return (
     <div class="stack settings">
       {msg && <p class="toast" role="status">{msg}</p>}
+      <AccountsCard txs={txs} />
 
       <div class="grid-2">
         <Card title="תקציב חודשי">
@@ -80,19 +81,19 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         <ul class="cat-list">
           {s.categories.map((c, i) => (
             <li>
-              <span>{c} <span class="muted small">({used.get(c) ?? 0})</span></span>
+              <span class="cat-label"><i class="dot" style={{ background: catColor(c, s.categories) }} />{c} <span class="muted small">{used.get(c) ?? 0}</span></span>
               <span class="row-actions">
                 <button class="icon-btn small" aria-label={`הזזה למעלה: ${c}`} disabled={i === 0} onClick={() => {
                   const list = [...s.categories]; [list[i - 1], list[i]] = [list[i], list[i - 1]]; save({ categories: list })
-                }}>▲</button>
+                }}><Icon name="top" size={18} /></button>
                 {c !== OTHER && (
-                  <button class="btn small ghost" onClick={() => {
+                  <button class="icon-btn small" aria-label={`שינוי שם: ${c}`} onClick={() => {
                     const name = prompt('שם חדש לקטגוריה', c)?.trim()
                     if (name && name !== c && !s.categories.includes(name)) save({ categories: s.categories.map((x) => (x === c ? name : x)) })
-                  }}>שינוי שם</button>
+                  }}><Icon name="edit" size={18} /></button>
                 )}
                 {c !== OTHER && (
-                  <button class="btn small ghost danger" onClick={() => save({ categories: s.categories.filter((x) => x !== c) })}>מחיקה</button>
+                  <button class="icon-btn small danger" aria-label={`מחיקה: ${c}`} onClick={() => { if (confirm(`למחוק את הקטגוריה "${c}"?`)) save({ categories: s.categories.filter((x) => x !== c) }) }}><Icon name="trash" size={18} /></button>
                 )}
               </span>
             </li>
@@ -130,5 +131,45 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         </div>
       </Card>
     </div>
+  )
+}
+
+const COMPANIES: Record<string, string> = { visaCal: 'כאל', isracard: 'ישראכרט', max: 'מקס', amex: 'אמריקן אקספרס', otsarHahayal: 'אוצר החייל' }
+
+/** Which accounts send data and when each last had a transaction, so a stuck card is noticed. */
+function AccountsCard({ txs }: { txs: Tx[] }) {
+  const today = todayIso()
+  const map = new Map<string, { count: number; last: string; company: string }>()
+  for (const t of txs) {
+    const key = t.account || '?'
+    const company = t.source === 'bank' ? 'בנק (קובץ)' : COMPANIES[t.id.match(/_([a-zA-Z]+)_\d+$/)?.[1] ?? ''] ?? ''
+    const cur = map.get(key)
+    if (!cur) map.set(key, { count: 1, last: t.date, company })
+    else {
+      cur.count++
+      if (t.date > cur.last) cur.last = t.date
+      if (!cur.company) cur.company = company
+    }
+  }
+  const rows = [...map].sort((a, b) => b[1].count - a[1].count)
+  if (!rows.length) return null
+  return (
+    <Card title="מצב החשבונות">
+      <ul class="acc-list">
+        {rows.map(([acc, r]) => {
+          const age = Math.round((Date.parse(today) - Date.parse(r.last)) / 86400000)
+          const stale = acc !== 'בנק' && age > 14
+          return (
+            <li>
+              <span class="acc-name">{acc === 'בנק' ? 'בנק' : `כרטיס ${acc}`}{r.company && <span class="muted small"> · {r.company}</span>}</span>
+              <span class={`acc-meta ${stale ? 'warn' : ''}`}>
+                {stale && <Icon name="alert" size={14} />} {r.count} עסקאות · אחרונה {age <= 0 ? 'היום' : age === 1 ? 'אתמול' : `לפני ${age} ימים`}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      <p class="muted small">כרטיס שלא הייתה בו עסקה יותר משבועיים מסומן, למקרה שהסריקה שלו נתקעה.</p>
+    </Card>
   )
 }
