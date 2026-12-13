@@ -1,7 +1,7 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, byCategory, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
+import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
@@ -154,4 +154,14 @@ test('insights: biggest, most frequent, daily average', () => {
   assert.ok(t[0].includes('מקרר'))
   assert.ok(t[1].includes('3 פעמים'))
   assert.ok(t[t.length - 1].includes('₪53'))
+})
+
+test('last month summary only in the first week', () => {
+  const txs = rowsToTxs([H, row('05/02/2026', -100, 'רמי לוי'), row('10/03/2026', -150, 'רמי לוי'), row('11/03/2026', -50, 'קפה')], new Map())
+  const s = lastMonthSummary(txs, '2026-04-03')!
+  assert.equal(s.month, '2026-03')
+  assert.equal(s.total, 200)
+  assert.equal(s.change, 1)
+  assert.equal(s.top?.category, 'סופר ומכולת')
+  assert.equal(lastMonthSummary(txs, '2026-04-12'), null)
 })

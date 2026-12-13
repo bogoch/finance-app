@@ -271,6 +271,23 @@ export function monthlyFlow(txs: Tx[], lastMonth: string, count: number) {
   })
 }
 
+/** Wrap-up of last month, shown during the first week of a new month. */
+export function lastMonthSummary(txs: Tx[], today: string) {
+  if (Number(today.slice(8, 10)) > 7) return null
+  const m = addMonths(monthKey(today), -1)
+  const [cur, before] = monthlyTotals(txs, m, 2).reverse()
+  if (cur.total <= 0) return null
+  const top = cur.categories[0]
+  const income = txs.filter((t) => monthKey(t.date) === m && t.category === INCOME).reduce((s, t) => s + t.amount, 0)
+  return {
+    month: m,
+    total: cur.total,
+    change: before.total > 0 ? (cur.total - before.total) / before.total : null,
+    top: top ? { category: top.category, total: top.total } : null,
+    saved: income > 0 ? income - cur.total : null,
+  }
+}
+
 export type Insight = { icon: string; text: string }
 
 /** A few plain-language facts about this month. */

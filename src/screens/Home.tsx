@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, insights, monthKey, monthToDate, type Tx } from '../lib/model.ts'
+import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, type Tx } from '../lib/model.ts'
 import { findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
@@ -35,6 +35,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     [txs, today, cur],
   )
   const upcomingTotal = upcoming.reduce((s, r) => s + r.amount, 0)
+  const wrap = useMemo(() => lastMonthSummary(txs, today), [txs, today])
   const facts = useMemo(() => insights(txs, today), [txs, today])
   const [open, setOpen] = useState<Tx | null>(null)
   const updated = since(lastRun)
@@ -53,6 +54,21 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
               <button class="btn small ghost" onClick={() => ctx.run(async () => ctx.setData(await dismiss(ctx.sheetId, ctx.data, a.id)))}>ראיתי</button>
             </div>
           ))}
+        </section>
+      )}
+
+      {wrap && !dismissed.includes(`wrap:${wrap.month}`) && (
+        <section class="card wrap">
+          <div class="card-head">
+            <h2>סיכום {monthName(wrap.month)}</h2>
+            <button class="btn small ghost" onClick={() => ctx.run(async () => ctx.setData(await dismiss(ctx.sheetId, ctx.data, `wrap:${wrap.month}`)))}>סגירה</button>
+          </div>
+          <p class="wrap-total">הוצאת <b><Money value={Math.round(wrap.total)} /></b>
+            {wrap.change !== null && <span class={`badge ${wrap.change > 0 ? 'up' : 'down'}`}><bdi dir="ltr">{wrap.change > 0 ? '+' : '-'}{Math.round(Math.abs(wrap.change) * 100)}%</bdi> מהחודש שלפניו</span>}
+          </p>
+          {wrap.top && <p class="muted">הכי הרבה על {wrap.top.category}: <Money value={Math.round(wrap.top.total)} /></p>}
+          {wrap.saved !== null && <p class={wrap.saved >= 0 ? 'pos' : 'neg'}>{wrap.saved >= 0 ? 'נשאר לך' : 'יצא יותר ממה שנכנס ב-'} <Money value={Math.round(Math.abs(wrap.saved))} /></p>}
+          <a class="btn link" href="#/months">לפירוק המלא</a>
         </section>
       )}
 
