@@ -1,6 +1,9 @@
 import { render } from 'preact'
 import './index.css'
 import { App } from './App.tsx'
+import { preloadGis } from './lib/google.ts'
+
+if (navigator.onLine) setTimeout(preloadGis, 300)
 
 // Keep Chrome's install prompt so Settings can offer an "install" button.
 addEventListener('beforeinstallprompt', (e) => {

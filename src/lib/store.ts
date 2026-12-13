@@ -1,6 +1,6 @@
 // Loads everything from the sheet, keeps a local cache, and writes changes back.
 import { batchGet, append, ensureTab, overwrite, storedToken, AuthError } from './google.ts'
-import { DEFAULT_SETTINGS, rowsToTxs, parseDate, type Settings, type Tx } from './model.ts'
+import { DEFAULT_SETTINGS, NON_SPENDING, OTHER, rowsToTxs, parseDate, type Settings, type Tx } from './model.ts'
 
 const SHEET_KEY = 'fa.sheetId'
 const CACHE_KEY = 'fa.cache'
@@ -85,7 +85,9 @@ export async function load(sheetId: string): Promise<Data> {
 }
 
 export function txsOf(d: Data): Tx[] {
-  return rowsToTxs(d.rows, new Map(d.rules))
+  // A category that is not in the user's list (deleted, or a newer built-in one) falls back to "other".
+  const known = new Set([...d.settings.categories, ...NON_SPENDING])
+  return rowsToTxs(d.rows, new Map(d.rules)).map((t) => (known.has(t.category) ? t : { ...t, category: OTHER }))
 }
 
 function token() {

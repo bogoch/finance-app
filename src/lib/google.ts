@@ -25,6 +25,9 @@ function loadGis(): Promise<void> {
   return gisLoaded
 }
 
+/** Load Google's script early so the sign-in popup opens right on tap (popup blockers). */
+export const preloadGis = () => loadGis().catch(() => {})
+
 export function storedToken(): string | null {
   try {
     const t: Token = JSON.parse(localStorage.getItem(TOKEN_KEY) ?? 'null')
