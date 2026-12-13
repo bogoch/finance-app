@@ -72,6 +72,7 @@ test('displayName drops order codes', () => {
   assert.equal(displayName('AMAZON MKTPL*510Y64RB2'), 'AMAZON MKTPL')
   assert.equal(displayName('GOOGLE G1AI101M'), 'GOOGLE')
   assert.equal(displayName('שומרה ביטוח חובה'), 'שומרה ביטוח חובה')
+  assert.equal(displayName('GOOGLE GOOGLE ONE 01'), 'GOOGLE ONE')
 })
 
 test('bank sheet: header detection, card payments and income excluded from spending', () => {
@@ -92,4 +93,13 @@ test('bank sheet: header detection, card payments and income excluded from spend
   assert.equal(cat['ישראכרט בע"מ - 1234'], CARD_PAYMENT)
   assert.equal(cat['ביטוח לאומי'], INCOME)
   assert.deepEqual(byCategory(txs).map((c) => c.total), [50])
+})
+
+test('keyword matching: Latin words must start a word, Hebrew matches inside', () => {
+  const cat = (d: string) => rowsToTxs([H, row('01/01/2026', -10, d)], new Map())[0].category
+  assert.equal(cat('העברה בBIT'), 'העברות')
+  assert.equal(cat('ORBIT STORE'), 'אחר')
+  assert.equal(cat('AMZNMktplace*BT8EM9234'), 'קניות אונליין')
+  assert.equal(cat('סופר-פארם רמות'), 'בריאות')
+  assert.equal(cat('יס פלאנט י-ם'), 'בילויים')
 })

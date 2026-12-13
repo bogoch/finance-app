@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { NON_SPENDING, monthKey, type Tx } from '../lib/model.ts'
+import { NON_SPENDING, displayName, monthKey, type Tx } from '../lib/model.ts'
 import { saveRule } from '../lib/store.ts'
 import { Icon, Money, Sheet, catColor, dayLabel, monthName, todayIso } from '../ui.tsx'
 
@@ -12,7 +12,7 @@ export function TxRow({ tx, cats, onClick }: { tx: Tx; cats: string[]; onClick?:
       <Tag class="tx-row" onClick={onClick}>
         <i class="dot" style={{ background: NON_SPENDING.has(tx.category) ? '#94a3b8' : catColor(tx.category, cats) }} />
         <span class="tx-main">
-          <span class="tx-desc">{tx.description}</span>
+          <span class="tx-desc"><bdi>{displayName(tx.description)}</bdi></span>
           <span class="tx-sub">
             {tx.category}
             {inst && ` · תשלום ${inst[1]} מתוך ${inst[2]}`}

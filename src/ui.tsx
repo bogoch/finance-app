@@ -12,6 +12,7 @@ const PATHS: Record<string, string> = {
   close: 'M18 6 6 18M6 6l12 12',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm10 2-4.3-4.3',
   chevron: 'm15 18-6-6 6-6',
+  repeat: 'M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3',
   upload: 'M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
 }
 
@@ -81,8 +82,11 @@ export function since(iso: string | null): { text: string; stale: boolean } {
   const stale = h > 24
   if (iso.length <= 10) return { text: iso === todayIso() ? 'היום' : `ב-${shortDate(iso)}`, stale: h > 36 }
   if (h < 1) return { text: 'לפני פחות משעה', stale }
+  if (h < 1.5) return { text: 'לפני שעה', stale }
+  if (h < 2.5) return { text: 'לפני שעתיים', stale }
   if (h < 24) return { text: `לפני ${Math.round(h)} שעות`, stale }
-  return { text: `לפני ${Math.round(h / 24)} ימים`, stale }
+  const d = Math.round(h / 24)
+  return { text: d === 1 ? 'לפני יום' : d === 2 ? 'לפני יומיים' : `לפני ${d} ימים`, stale }
 }
 
 export const todayIso = () => {

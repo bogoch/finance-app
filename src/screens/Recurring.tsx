@@ -1,0 +1,122 @@
+import { useMemo, useState } from 'preact/hooks'
+import type { Tx } from '../lib/model.ts'
+import { findInstallments, findRecurring, type Recurring as Rec } from '../lib/recurring.ts'
+import { Card, Money, Sheet, catColor, monthName, shortDate, todayIso } from '../ui.tsx'
+
+export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
+  const today = todayIso()
+  const items = useMemo(() => findRecurring(txs, today), [txs, today])
+  const plans = useMemo(() => findInstallments(txs), [txs])
+  const [open, setOpen] = useState<Rec | null>(null)
+  const active = items.filter((r) => r.active)
+  const stopped = items.filter((r) => !r.active)
+  const monthly = active.reduce((s, r) => s + r.amount, 0) + plans.reduce((s, p) => s + p.amount, 0)
+  const upcoming = [...active].filter((r) => r.next >= today).sort((a, b) => (a.next < b.next ? -1 : 1)).slice(0, 3)
+
+  return (
+    <div class="stack">
+      <section class="card hero">
+        <p class="eyebrow">חיובים קבועים בכל חודש</p>
+        <p class="hero-amount"><Money value={Math.round(monthly)} /></p>
+        <p class="delta-sub">
+          בערך <Money value={monthly * 12} /> בשנה · {active.length} מנויים וחשבונות{plans.length ? ` · ${plans.length} עסקאות בתשלומים` : ''}
+        </p>
+        {upcoming.length > 0 && (
+          <div class="upcoming">
+            <span class="muted small">החיובים הבאים</span>
+            {upcoming.map((r) => (
+              <span class="up-chip"><b>{shortDate(r.next)}</b> <bdi>{r.name}</bdi> <Money value={r.amount} /></span>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {items.length === 0 && plans.length === 0 && (
+        <Card>
+          <p class="muted">עוד לא זיהיתי חיובים קבועים. צריך לפחות חודשיים של נתונים עם חיוב אחד בחודש מאותו בית עסק.</p>
+        </Card>
+      )}
+
+      <div class="grid-2">
+        {active.length > 0 && (
+          <Card title="מנויים וחשבונות">
+            <ul class="rec-list">
+              {active.map((r) => <RecRow r={r} cats={cats} onClick={() => setOpen(r)} />)}
+            </ul>
+          </Card>
+        )}
+
+        <div class="stack">
+          {plans.length > 0 && (
+            <Card title="עסקאות בתשלומים">
+              <ul class="rec-list">
+                {plans.map((p) => (
+                  <li class="plan">
+                    <div class="rec-top">
+                      <span class="rec-name"><i class="dot" style={{ background: catColor(p.category, cats) }} /><bdi>{p.name}</bdi></span>
+                      <Money value={p.amount} />
+                    </div>
+                    <div class="bar thin"><span class="fill" style={{ inlineSize: `${(p.paid / p.total) * 100}%` }} /></div>
+                    <p class="muted small">
+                      תשלום {p.paid} מתוך {p.total} · נשארו <Money value={p.remaining} /> · מסתיים ב{monthName(p.endMonth, true)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          {stopped.length > 0 && (
+            <Card title="הפסיקו לחייב?">
+              <p class="muted small">חיובים שחזרו כל חודש ולא הופיעו ב-40 הימים האחרונים.</p>
+              <ul class="rec-list">
+                {stopped.map((r) => <RecRow r={r} cats={cats} onClick={() => setOpen(r)} muted />)}
+              </ul>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.name ?? ''}>
+        {open && (
+          <>
+            <p class="sheet-amount"><Money value={open.amount} /> <span class="muted small">לחודש</span></p>
+            <dl class="details">
+              <dt>יום חיוב</dt><dd>בסביבות ה-{open.day} לחודש</dd>
+              <dt>החיוב הבא</dt><dd>{open.active ? shortDate(open.next) : 'לא צפוי'}</dd>
+              <dt>בשנה</dt><dd><Money value={open.amount * 12} /></dd>
+              <dt>קטגוריה</dt><dd>{open.category}</dd>
+            </dl>
+            <h3 class="sub-title">היסטוריה</h3>
+            <ul class="hist">
+              {[...open.history].reverse().map((h) => (
+                <li><span>{monthName(h.date.slice(0, 7), true)}</span><Money value={h.amount} /></li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Sheet>
+    </div>
+  )
+}
+
+function RecRow({ r, cats, onClick, muted = false }: { r: Rec; cats: string[]; onClick: () => void; muted?: boolean }) {
+  const change = r.previous ? (r.amount - r.previous) / r.previous : 0
+  return (
+    <li>
+      <button class={`rec-row ${muted ? 'muted-row' : ''}`} onClick={onClick}>
+        <span class="rec-main">
+          <span class="rec-name"><i class="dot" style={{ background: catColor(r.category, cats) }} /><bdi>{r.name}</bdi></span>
+          <span class="tx-sub">
+            {r.active ? `בערך ב-${r.day} לחודש` : `חויב לאחרונה ב-${shortDate(r.last)}`} · {r.months} חודשים
+          </span>
+        </span>
+        <span class="rec-amount">
+          <Money value={r.amount} />
+          {change >= 0.05 && <span class="badge up">התייקר</span>}
+          {change <= -0.05 && <span class="badge down">הוזל</span>}
+        </span>
+      </button>
+    </li>
+  )
+}

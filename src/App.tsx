@@ -5,12 +5,13 @@ import { Home } from './screens/Home.tsx'
 import { Transactions } from './screens/Transactions.tsx'
 import { Months } from './screens/Months.tsx'
 import { SettingsScreen } from './screens/Settings.tsx'
+import { Recurring } from './screens/Recurring.tsx'
 import { Icon } from './ui.tsx'
 
-type Route = 'home' | 'tx' | 'months' | 'settings'
+type Route = 'home' | 'tx' | 'months' | 'recurring' | 'settings'
 const routeFromHash = (): Route => {
   const h = location.hash.replace('#/', '')
-  return (['tx', 'months', 'settings'] as const).includes(h as any) ? (h as Route) : 'home'
+  return (['tx', 'months', 'recurring', 'settings'] as const).includes(h as any) ? (h as Route) : 'home'
 }
 
 export type Ctx = {
@@ -103,7 +104,7 @@ export function App() {
   return (
     <div class="shell">
       <header class="topbar">
-        <h1>{{ home: 'הכסף שלי', tx: 'עסקאות', months: 'השוואה בין חודשים', settings: 'הגדרות' }[route]}</h1>
+        <h1>{{ home: 'הכסף שלי', tx: 'עסקאות', months: 'השוואה בין חודשים', recurring: 'חיובים קבועים', settings: 'הגדרות' }[route]}</h1>
         <button class={`icon-btn ${busy ? 'spin' : ''}`} aria-label="רענון" disabled={busy} onClick={() => refresh()}>
           <Icon name="refresh" />
         </button>
@@ -123,6 +124,7 @@ export function App() {
             ['home', 'בית', 'home'],
             ['tx', 'עסקאות', 'list'],
             ['months', 'חודשים', 'chart'],
+            ['recurring', 'קבועים', 'repeat'],
             ['settings', 'הגדרות', 'gear'],
           ] as const
         ).map(([r, label, icon]) => (
@@ -141,6 +143,7 @@ function Screen({ route, ctx, txQuery }: { route: Route; ctx: Ctx; txQuery: stri
   const txs = useMemo(() => txsOf(ctx.data), [ctx.data])
   if (route === 'tx') return <Transactions ctx={ctx} txs={txs} initialCategory={txQuery} />
   if (route === 'months') return <Months txs={txs} />
+  if (route === 'recurring') return <Recurring txs={txs} cats={ctx.data.settings.categories} />
   if (route === 'settings') return <SettingsScreen ctx={ctx} txs={txs} />
   return <Home ctx={ctx} txs={txs} />
 }

@@ -49,12 +49,13 @@ export const DEFAULT_SETTINGS: Settings = {
 
 // Built-in keyword rules, checked after the user's own rules.
 const KEYWORDS: [string, string[]][] = [
+  ['בריאות', ['סופר-פארם', 'סופר פארם', 'super-pharm']],
   ['סופר ומכולת', ['רמי לוי', 'שופרסל', 'סופר', 'מרקט', 'מכולת', 'ויקטורי', 'יוחננוף', 'אושר עד', 'טיב טעם', 'מזויינס', 'חנות המפעל']],
   ['אוכל בחוץ', ['מסעד', 'קפה', 'פיצה', 'דומינוס', 'בורגר', 'כוורת', 'חלביה', 'סושי', 'wolt', 'וולט', 'תן ביס', '10bis', 'בלנד', 'תרבוש']],
-  ['רכב ותחבורה', ['דלק', 'פז ', 'פז-', 'yellow', 'סונול', 'דור אלון', 'ten ', 'פנגו', 'מוביט', 'רב קו', 'רכבת', 'חניון', 'גט טקסי', 'gett', 'מ.התחבורה']],
+  ['רכב ותחבורה', ['דלק', 'פז ', 'פז-', 'yellow', 'סונול', 'דור אלון', 'פנגו', 'מוביט', 'רב קו', 'רכבת', 'חניון', 'גט טקסי', 'gett', 'מ.התחבורה']],
   ['ביטוחים', ['ביטוח', 'שומרה', 'איילון', 'הראל', 'מגדל', 'הפניקס', 'מנורה', 'כלל ']],
   ['בריאות', ['מכבי', 'כללית', 'מאוחדת', 'לאומית', 'פארם', 'אופטיקה', 'רופא', 'מרפאה', 'סופר-פארם']],
-  ['מנויים', ['google', 'anthropic', 'claude', 'netflix', 'נטפליקס', 'spotify', 'ספוטיפיי', 'disney', 'דיסני', 'apple.com', 'icloud', 'יס פלאנט', 'yes', 'hot ', 'פרטנר', 'סלקום', 'פלאפון', 'openai', 'youtube']],
+  ['מנויים', ['google', 'anthropic', 'claude', 'netflix', 'נטפליקס', 'spotify', 'ספוטיפיי', 'disney', 'דיסני', 'apple.com', 'icloud', 'hot mobile', 'הוט ', 'פרטנר', 'סלקום', 'פלאפון', 'openai', 'youtube']],
   ['קניות אונליין', ['amazon', 'amzn', 'aliexpress', 'indiegogo', 'ebay', 'shein', 'temu', 'kkstore', 'whop']],
   ['בילויים', ['כרטיסים', 'סינמה', 'יס פלאנט', 'פאדל', 'הופעה', 'תיאטרון', 'באבא יאגה']],
   ['העברות', ['bit', 'ביט', 'paybox', 'פייבוקס', 'העברה']],
@@ -84,6 +85,15 @@ export function normalizeMerchant(description: string): string {
   return s.replace(/\s+/g, ' ').trim().toLowerCase()
 }
 
+// Latin keywords must start a word ("bit" must not match "orbit"); Hebrew ones match anywhere,
+// since Hebrew merchant names often glue prefixes and suffixes to the word.
+function hasWord(text: string, word: string): boolean {
+  const w = word.toLowerCase().trim()
+  if (!/^[a-z0-9 .\-]+$/.test(w)) return text.includes(w)
+  const esc = w.replace(/[.\-]/g, (c) => '\\' + c)
+  return new RegExp(`(^|[^a-z])${esc}`).test(text)
+}
+
 export function categorize(
   tx: Pick<Tx, 'merchant' | 'description' | 'cardCategory' | 'source' | 'amount'>,
   rules: Map<string, string>,
@@ -96,7 +106,7 @@ export function categorize(
     if (tx.amount > 0) return INCOME
   }
   for (const [cat, words] of KEYWORDS) {
-    if (words.some((w) => d.includes(w.toLowerCase()))) return cat
+    if (words.some((w) => hasWord(d, w))) return cat
   }
   if (tx.cardCategory) {
     if (CARD_CATEGORY_HINTS[tx.cardCategory]) return CARD_CATEGORY_HINTS[tx.cardCategory]
@@ -203,7 +213,7 @@ export function monthlyTotals(txs: Tx[], lastMonth: string, count: number) {
 
 export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: string; date: string }
 
-const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
+export const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
 
 const INSTALLMENT = /תשלום\s*\d+\s*מתוך\s*\d+/
 
@@ -212,8 +222,11 @@ export function displayName(desc: string): string {
   let s = desc.trim()
   const star = s.indexOf('*')
   if (star >= 3) s = s.slice(0, star)
-  s = s.split(/\s+/).filter((w) => !(w.length >= 5 && /\d/.test(w) && /[A-Za-z]/.test(w))).join(' ')
-  return s.trim() || desc.trim()
+  const words = s.split(/\s+/).filter((w) => !(w.length >= 5 && /\d/.test(w) && /[A-Za-z]/.test(w)))
+  // "GOOGLE GOOGLE ONE 01" -> "GOOGLE ONE": repeated words and a short trailing number
+  const out = words.filter((w, i) => i === 0 || w.toLowerCase() !== words[i - 1].toLowerCase())
+  if (out.length > 1 && /^\d{1,2}$/.test(out[out.length - 1])) out.pop()
+  return out.join(' ').trim() || desc.trim()
 }
 
 export function findAlerts(txs: Tx[], today: string, threshold: number): Alert[] {
