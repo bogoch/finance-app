@@ -38,6 +38,7 @@ export const DEFAULT_CATEGORIES = [
   'העברות',
   'עמלות',
   'תרומות',
+  'דיור וחשבונות',
   OTHER,
 ]
 
@@ -61,6 +62,7 @@ const KEYWORDS: [string, string[]][] = [
   ['העברות', ['bit', 'ביט', 'paybox', 'פייבוקס', 'העברה']],
   ['עמלות', ['דמי כרטיס', 'עמלה', 'דמי ניהול', 'ריבית']],
   ['תרומות', ['האגודה למען החייל', 'עמותה', 'תרומה']],
+  ['דיור וחשבונות', ['שכר דירה', 'שכירות', 'ארנונה', 'חברת החשמל', 'חברת חשמל', 'תאגיד מים', 'סופרגז', 'אמישראגז', 'פזגז', 'ועד בית', 'עירית', 'עיריית', 'משכנתא']],
 ]
 
 // Hints from the category Visa Cal sends.
@@ -242,6 +244,18 @@ export function monthlyTotals(txs: Tx[], lastMonth: string, count: number) {
   return months.map((m) => {
     const inMonth = txs.filter((t) => monthKey(t.date) === m)
     return { month: m, total: spend(inMonth), categories: byCategory(inMonth) }
+  })
+}
+
+/** Income vs spending per month. Income only comes from the bank upload. */
+export function monthlyFlow(txs: Tx[], lastMonth: string, count: number) {
+  const months = Array.from({ length: count }, (_, i) => addMonths(lastMonth, i - count + 1))
+  return months.map((m) => {
+    const inMonth = txs.filter((t) => monthKey(t.date) === m)
+    const income = inMonth.filter((t) => t.category === INCOME).reduce((s, t) => s + t.amount, 0)
+    const expenses = spend(inMonth)
+    const hasBank = inMonth.some((t) => t.source === 'bank')
+    return { month: m, income, expenses, net: income - expenses, hasBank }
   })
 }
 

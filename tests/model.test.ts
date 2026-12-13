@@ -1,7 +1,7 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, byCategory, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
+import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, byCategory, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
@@ -110,4 +110,14 @@ test('cumulative spend and month-end forecast', () => {
   assert.deepEqual(cumulative(txs, '2026-03', 4), [0, 50, 30, 30])
   // 30 so far + Feb after day 4 (300)
   assert.equal(forecast(txs, '2026-03-04'), 330)
+})
+
+test('monthly flow: income from the bank, card payments not counted twice', () => {
+  const bank = (date: string, amount: number, desc: string) => [date, amount, desc, '', '', 'בנק', `b${date}${amount}`, '', '2026-01-01', 'bank-upload', '', 'ILS']
+  const txs = rowsToTxs([H, bank('01/03/2026', 10000, 'משכורת'), bank('10/03/2026', -2000, 'ישראכרט בע"מ - 1234'), bank('05/03/2026', -3000, 'שכר דירה'), row('03/03/2026', -2000, 'רמי לוי')], new Map())
+  const [f] = monthlyFlow(txs, '2026-03', 1)
+  assert.equal(f.income, 10000)
+  assert.equal(f.expenses, 5000)
+  assert.equal(f.net, 5000)
+  assert.equal(f.hasBank, true)
 })

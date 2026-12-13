@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks'
-import { addMonths, monthKey, monthlyTotals, type Tx } from '../lib/model.ts'
+import { addMonths, monthKey, monthlyFlow, monthlyTotals, type Tx } from '../lib/model.ts'
 import { Card, Money, monthName, todayIso } from '../ui.tsx'
 
 export function Months({ txs }: { txs: Tx[] }) {
@@ -7,6 +7,7 @@ export function Months({ txs }: { txs: Tx[] }) {
   const months = useMemo(() => monthlyTotals(txs, current, 6), [txs, current])
   const [sel, setSel] = useState(current)
   const [hover, setHover] = useState<string | null>(null)
+  const flow = useMemo(() => monthlyFlow(txs, current, 6).filter((f) => f.hasBank), [txs, current])
   const max = Math.max(...months.map((m) => m.total), 1)
   const selected = months.find((m) => m.month === sel) ?? months[months.length - 1]
 
@@ -61,7 +62,7 @@ export function Months({ txs }: { txs: Tx[] }) {
         {selected.categories.length === 0 && <p class="muted">אין הוצאות בחודש הזה.</p>}
         <table class="cmp">
           <thead>
-            <tr><th>קטגוריה</th><th>החודש</th><th>ממוצע 3 חודשים קודמים</th></tr>
+            <tr><th>קטגוריה</th><th>החודש</th><th>ממוצע 3 קודמים</th></tr>
           </thead>
           <tbody>
             {selected.categories.map((c) => {
@@ -83,6 +84,7 @@ export function Months({ txs }: { txs: Tx[] }) {
           </tbody>
         </table>
       </Card>
+      <FlowCard flow={flow} current={current} />
     </div>
   )
 }
@@ -98,4 +100,45 @@ function niceTicks(max: number): number[] {
   const out: number[] = []
   for (let v = step; v < max; v += step) out.push(v)
   return out
+}
+
+function FlowCard({ flow, current }: { flow: ReturnType<typeof monthlyFlow>; current: string }) {
+  if (flow.length === 0) {
+    return (
+      <Card title="הכנסות מול הוצאות">
+        <p class="muted">כדי לראות כמה נכנס וכמה יצא בכל חודש, צריך את תנועות הבנק. מורידים קובץ Excel מאתר אוצר החייל ומעלים אותו בהגדרות.</p>
+        <a class="btn ghost" href="#/settings">להעלאת קובץ בנק</a>
+      </Card>
+    )
+  }
+  const top = Math.max(...flow.map((f) => Math.max(f.income, f.expenses)), 1)
+  const full = flow.filter((f) => f.income > 0 && f.month !== current)
+  const avgNet = full.length ? full.reduce((s, f) => s + f.net, 0) / full.length : 0
+  return (
+    <Card title="הכנסות מול הוצאות">
+      {full.length > 0 && (
+        <p class={`flow-summary ${avgNet >= 0 ? 'pos' : 'neg'}`}>
+          {avgNet >= 0 ? 'בממוצע נשאר לך' : 'בממוצע יצא יותר ממה שנכנס ב-'} <b><Money value={Math.round(Math.abs(avgNet))} /></b> בחודש
+        </p>
+      )}
+      <ul class="flow">
+        {[...flow].reverse().map((f) => (
+          <li>
+            <div class="flow-head">
+              <span>{monthName(f.month, true)}{f.month === current && <span class="muted small"> · עד היום</span>}</span>
+              {f.month === current && f.income === 0 ? (
+                <span class="muted small">עוד לא נכנסה הכנסה</span>
+              ) : (
+                <span class={f.net >= 0 ? 'pos' : 'neg'}><Money value={Math.round(f.net)} signed /></span>
+              )}
+            </div>
+            <div class="flow-bar"><span class="in" style={{ inlineSize: `${(f.income / top) * 100}%` }} /></div>
+            <div class="flow-bar"><span class="out" style={{ inlineSize: `${(f.expenses / top) * 100}%` }} /></div>
+            <p class="muted small"><i class="dot in-dot" /> נכנס <Money value={Math.round(f.income)} /> · <i class="dot out-dot" /> יצא <Money value={Math.round(f.expenses)} /></p>
+          </li>
+        ))}
+      </ul>
+      <p class="muted small">חיובי כרטיסי האשראי מהבנק לא נספרים פעמיים: ההוצאות מגיעות מהכרטיסים עצמם.</p>
+    </Card>
+  )
 }

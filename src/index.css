@@ -205,7 +205,9 @@ button.tx-row:active { background: var(--surface-2); }
 .chart .bar-label { fill: var(--text); font-size: 12px; font-weight: 650; }
 .chart .axis-label { fill: var(--text-2); font-size: 11px; }
 .chart .axis-label.sel { fill: var(--text); font-weight: 650; }
-.cmp { inline-size: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.cmp { inline-size: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.cmp td:first-child { overflow-wrap: anywhere; }
+.cmp td:not(:first-child), .cmp th:not(:first-child) { white-space: nowrap; }
 .cmp th { text-align: start; font-weight: 600; color: var(--text-2); font-size: 0.8rem; padding: 6px 4px; border-block-end: 1px solid var(--line); }
 .cmp td { padding: 9px 4px; border-block-end: 1px solid var(--line); }
 .badge { margin-inline-start: 6px; font-size: 0.75rem; font-weight: 650; padding: 2px 6px; border-radius: 6px; }
@@ -282,3 +284,15 @@ button.tx-row:active { background: var(--surface-2); }
 .stats { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.85rem; color: var(--text-2); margin-block-end: 6px; }
 .stats b { color: var(--text); font-weight: 650; }
 .hist li.current { font-weight: 650; }
+
+/* Income vs expenses */
+.flow { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.flow-head { display: flex; justify-content: space-between; font-weight: 600; margin-block-end: 6px; }
+.flow-bar { block-size: 8px; border-radius: 999px; background: var(--surface-2); margin-block-end: 4px; overflow: hidden; }
+.flow-bar span { display: block; block-size: 100%; border-radius: 999px; }
+.flow-bar .in { background: var(--down); }
+.flow-bar .out { background: var(--up); opacity: 0.8; }
+.pos { color: var(--down); }
+.neg { color: var(--up); }
+.flow-summary { font-size: 1rem; margin-block-end: 12px; }
+.in-dot { background: var(--down); } .out-dot { background: var(--up); }
