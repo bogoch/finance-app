@@ -237,3 +237,38 @@ button.tx-row:active { background: var(--surface-2); }
 .sub-title { font-size: 0.95rem; margin: 16px 0 6px; }
 .hist { list-style: none; margin: 0; padding: 0; }
 .hist li { display: flex; justify-content: space-between; padding: 8px 0; border-block-end: 1px solid var(--line); }
+
+/* Home: forecast, pace chart, category deltas */
+.forecast { margin-block-start: 10px; font-size: 0.95rem; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.forecast .badge { margin: 0; }
+.cat-val { display: inline-flex; align-items: baseline; gap: 8px; }
+.cat-delta { font-size: 0.75rem; font-weight: 600; }
+.cat-delta.up { color: var(--up); }
+.cat-delta.down { color: var(--down); }
+.pace-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.8rem; color: var(--text-2); margin-block-end: 6px; }
+.pace-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { inline-size: 14px; block-size: 3px; border-radius: 2px; display: inline-block; }
+.swatch.now { background: var(--bar); }
+.swatch.prev { background: var(--text-2); opacity: 0.6; }
+.swatch.budget { background: repeating-linear-gradient(90deg, var(--up) 0 4px, transparent 4px 7px); }
+.pace-chart { inline-size: 100%; block-size: auto; max-block-size: 220px; display: block; touch-action: pan-y; overflow: visible; }
+.pace-chart .now-line { fill: none; stroke: var(--bar); stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
+.pace-chart .now-area { fill: var(--bar); opacity: 0.1; }
+.pace-chart .prev-line { fill: none; stroke: var(--text-2); stroke-width: 1.75; stroke-dasharray: 4 4; opacity: 0.7; }
+.pace-chart .budget-line { stroke: var(--up); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.7; }
+.pace-chart .baseline { stroke: var(--line); stroke-width: 1; }
+.pace-chart .axis-label { fill: var(--text-2); font-size: 10px; }
+.pace-chart .cross line { stroke: var(--text-2); stroke-width: 1; opacity: 0.35; }
+.pace-chart .dot-now { fill: var(--bar); stroke: var(--surface); stroke-width: 2; }
+.pace-chart .dot-prev { fill: var(--text-2); stroke: var(--surface); stroke-width: 2; }
+.pace-readout { font-size: 0.85rem; color: var(--text-2); margin-block-start: 4px; min-block-size: 1.4em; }
+.pace-readout b { color: var(--text); font-weight: 600; }
+.upcoming-note { margin-block-start: 10px; }
+.upcoming-note a { color: var(--brand); }
+
+@media (min-width: 1000px) {
+  .home-grid { grid-template-areas: "pace cats" "recent cats"; }
+  .home-grid .area-pace { grid-area: pace; }
+  .home-grid .area-cats { grid-area: cats; }
+  .home-grid .area-recent { grid-area: recent; }
+}

@@ -30,9 +30,9 @@ export function Money({ value, signed = false }: { value: number; signed?: boole
   return <bdi class="money" dir="ltr">{s}₪{fmt(Math.abs(value))}</bdi>
 }
 
-export function Card({ children, title, action }: { children: ComponentChildren; title?: string; action?: ComponentChildren }) {
+export function Card({ children, title, action, class: cls = '' }: { children: ComponentChildren; title?: string; action?: ComponentChildren; class?: string }) {
   return (
-    <section class="card">
+    <section class={`card ${cls}`}>
       {(title || action) && (
         <div class="card-head">
           {title && <h2>{title}</h2>}

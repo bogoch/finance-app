@@ -1,8 +1,10 @@
 import { useMemo } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { byCategory, findAlerts, monthToDate, type Tx } from '../lib/model.ts'
+import { addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, monthKey, monthToDate, type Tx } from '../lib/model.ts'
+import { findRecurring } from '../lib/recurring.ts'
+import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
-import { Card, Icon, Money, catColor, monthName, since, todayIso } from '../ui.tsx'
+import { Card, Icon, Money, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
 import { TxRow } from './Transactions.tsx'
 
 export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
@@ -14,6 +16,25 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     () => findAlerts(txs, today, settings.alertThreshold).filter((a) => !dismissed.includes(a.id)),
     [txs, today, settings.alertThreshold, dismissed],
   )
+  const cur = monthKey(today)
+  const prevKey = addMonths(cur, -1)
+  const day = Number(today.slice(8, 10))
+  const days = daysInMonth(cur)
+  const pace = useMemo(
+    () => ({ now: cumulative(txs, cur, day), prev: cumulative(txs, prevKey, daysInMonth(prevKey)) }),
+    [txs, cur, day, prevKey],
+  )
+  const projected = useMemo(() => forecast(txs, today), [txs, today])
+  const prevCats = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const c of byCategory(txs.filter((t) => monthKey(t.date) === prevKey && Number(t.date.slice(8, 10)) <= day))) m.set(c.category, c.total)
+    return m
+  }, [txs, prevKey, day])
+  const upcoming = useMemo(
+    () => findRecurring(txs, today).filter((r) => r.active && r.next > today && monthKey(r.next) === cur),
+    [txs, today, cur],
+  )
+  const upcomingTotal = upcoming.reduce((s, r) => s + r.amount, 0)
   const updated = since(lastRun)
   const max = Math.max(...cats.map((c) => c.total), 1)
   const budget = settings.budget
@@ -44,6 +65,12 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         ) : (
           <p class="delta muted">אין נתונים להשוואה מהחודש שעבר</p>
         )}
+        {projected !== null && (
+          <p class="forecast">
+            צפי לסוף {monthName(cur)}: <b><Money value={Math.round(projected)} /></b>
+            {budget ? (projected > budget ? <span class="badge up">מעל התקציב</span> : <span class="badge down">בתוך התקציב</span>) : null}
+          </p>
+        )}
         {budget && (
           <div class="budget">
             <div class="bar"><div class={`fill ${mtd.now > budget ? 'over' : ''}`} style={{ inlineSize: `${pct * 100}%` }} /></div>
@@ -55,15 +82,29 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         )}
       </section>
 
-      <div class="grid-2">
-        <Card title="לפי קטגוריה">
+      <div class="grid-2 home-grid">
+        <Card title="קצב ההוצאות" class="area-pace">
+          <PaceChart now={pace.now} prev={pace.prev} days={Math.max(days, pace.prev.length)} budget={budget} />
+          {upcoming.length > 0 && (
+            <p class="muted small upcoming-note">
+              עוד צפויים החודש {upcoming.length} חיובים קבועים, <Money value={Math.round(upcomingTotal)} /> בסך הכל
+              (הבא: <bdi>{upcoming[0].name}</bdi> ב-{shortDate(upcoming[0].next)}).{' '}
+              <a href="#/recurring">לכל הקבועים</a>
+            </p>
+          )}
+        </Card>
+
+        <Card title="לפי קטגוריה" class="area-cats">
           {cats.length === 0 && <p class="muted">אין עדיין הוצאות החודש.</p>}
           <ul class="cat-bars">
             {cats.map((c) => (
               <li>
                 <button class="cat-row" onClick={() => ctx.go('tx', c.category)}>
                   <span class="cat-name"><i class="dot" style={{ background: catColor(c.category, settings.categories) }} />{c.category}</span>
-                  <Money value={c.total} />
+                  <span class="cat-val">
+                    <CatDelta now={c.total} before={prevCats.get(c.category) ?? 0} />
+                    <Money value={Math.round(c.total)} />
+                  </span>
                   <span class="bar thin"><span class="fill" style={{ inlineSize: `${(c.total / max) * 100}%`, background: catColor(c.category, settings.categories) }} /></span>
                 </button>
               </li>
@@ -71,7 +112,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           </ul>
         </Card>
 
-        <Card title="עסקאות אחרונות" action={<a class="pill" href="#/tx">הכל</a>}>
+        <Card title="עסקאות אחרונות" class="area-recent" action={<a class="pill" href="#/tx">הכל</a>}>
           <ul class="tx-list">
             {txs.slice(0, 5).map((t) => <TxRow tx={t} cats={settings.categories} />)}
           </ul>
@@ -84,4 +125,10 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       </p>
     </div>
   )
+}
+
+function CatDelta({ now, before }: { now: number; before: number }) {
+  const d = Math.round(now - before)
+  if (Math.abs(d) < 20 || (before > 0 && Math.abs(d) / before < 0.15)) return null
+  return <span class={`cat-delta ${d > 0 ? 'up' : 'down'}`}><bdi dir="ltr">{d > 0 ? '+' : '-'}₪{Math.abs(d).toLocaleString('he-IL')}</bdi></span>
 }

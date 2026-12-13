@@ -1,7 +1,7 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, byCategory, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
+import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, byCategory, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
@@ -71,6 +71,7 @@ test('price alert ignores shops with varying purchases, FX wobble, installments 
 test('displayName drops order codes', () => {
   assert.equal(displayName('AMAZON MKTPL*510Y64RB2'), 'AMAZON MKTPL')
   assert.equal(displayName('GOOGLE G1AI101M'), 'GOOGLE')
+  assert.equal(displayName('HS *kkstoreclothes'), 'kkstoreclothes')
   assert.equal(displayName('שומרה ביטוח חובה'), 'שומרה ביטוח חובה')
   assert.equal(displayName('GOOGLE GOOGLE ONE 01'), 'GOOGLE ONE')
 })
@@ -102,4 +103,11 @@ test('keyword matching: Latin words must start a word, Hebrew matches inside', (
   assert.equal(cat('AMZNMktplace*BT8EM9234'), 'קניות אונליין')
   assert.equal(cat('סופר-פארם רמות'), 'בריאות')
   assert.equal(cat('יס פלאנט י-ם'), 'בילויים')
+})
+
+test('cumulative spend and month-end forecast', () => {
+  const txs = rowsToTxs([H, row('01/02/2026', -100, 'a'), row('20/02/2026', -300, 'b'), row('02/03/2026', -50, 'c'), row('03/03/2026', 20, 'refund')], new Map())
+  assert.deepEqual(cumulative(txs, '2026-03', 4), [0, 50, 30, 30])
+  // 30 so far + Feb after day 4 (300)
+  assert.equal(forecast(txs, '2026-03-04'), 330)
 })

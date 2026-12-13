@@ -194,6 +194,40 @@ export function monthToDate(txs: Tx[], today: string) {
   return { now, before, change, thisMonth }
 }
 
+/** Running total of spending per day of the month: index 0 = day 1. */
+export function cumulative(txs: Tx[], month: string, days: number): number[] {
+  const perDay = new Array(days).fill(0)
+  for (const t of txs) {
+    if (monthKey(t.date) !== month || !isSpending(t)) continue
+    const d = Number(t.date.slice(8, 10)) - 1
+    if (d < days) perDay[d] -= t.amount
+  }
+  let run = 0
+  return perDay.map((v) => (run += v))
+}
+
+export const daysInMonth = (month: string) => {
+  const [y, m] = month.split('-').map(Number)
+  return new Date(Date.UTC(y, m, 0)).getUTCDate()
+}
+
+/**
+ * Month-end forecast: what's spent so far plus what last month spent in the rest of the month.
+ * Falls back to the daily pace so far when there is no last month.
+ */
+export function forecast(txs: Tx[], today: string): number | null {
+  const cur = monthKey(today)
+  const prev = addMonths(cur, -1)
+  const day = Number(today.slice(8, 10))
+  const now = cumulative(txs, cur, day)[day - 1] ?? 0
+  const prevDays = daysInMonth(prev)
+  const prevCum = cumulative(txs, prev, prevDays)
+  const prevTotal = prevCum[prevDays - 1]
+  if (prevTotal > 0) return now + Math.max(0, prevTotal - prevCum[Math.min(day, prevDays) - 1])
+  if (day < 5) return null
+  return (now / day) * daysInMonth(cur)
+}
+
 export function byCategory(txs: Tx[]): { category: string; total: number }[] {
   const m = new Map<string, number>()
   for (const t of txs.filter(isSpending)) m.set(t.category, (m.get(t.category) ?? 0) - t.amount)
@@ -221,7 +255,12 @@ const INSTALLMENT = /תשלום\s*\d+\s*מתוך\s*\d+/
 export function displayName(desc: string): string {
   let s = desc.trim()
   const star = s.indexOf('*')
-  if (star >= 3) s = s.slice(0, star)
+  if (star >= 0) {
+    const before = s.slice(0, star).trim()
+    const after = s.slice(star + 1).trim()
+    // "HS *kkstoreclothes" -> the shop is after the star; "AMAZON MKTPL*510Y64RB2" -> before it
+    s = before.length >= 4 || !after ? before : after
+  }
   const words = s.split(/\s+/).filter((w) => !(w.length >= 5 && /\d/.test(w) && /[A-Za-z]/.test(w)))
   // "GOOGLE GOOGLE ONE 01" -> "GOOGLE ONE": repeated words and a short trailing number
   const out = words.filter((w, i) => i === 0 || w.toLowerCase() !== words[i - 1].toLowerCase())
