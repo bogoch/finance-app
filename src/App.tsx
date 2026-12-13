@@ -95,6 +95,13 @@ export function App() {
 
   const refreshRef = useRef(refresh)
   refreshRef.current = refresh
+  const [hidden, setHidden] = useState(localStorage.getItem('fa.hide') === '1')
+  useEffect(() => { document.body.classList.toggle('hide-money', hidden) }, [hidden])
+  const toggleHidden = () => {
+    localStorage.setItem('fa.hide', hidden ? '0' : '1')
+    setHidden(!hidden)
+  }
+
   const pull = usePullToRefresh(() => { if (!busyRef.current) refreshRef.current() })
 
   const go = (r: Route, query = '', month = '') => {
@@ -138,9 +145,14 @@ export function App() {
     <div class="shell">
       <header class="topbar">
         <h1>{{ home: 'הכסף שלי', tx: 'עסקאות', months: 'השוואה בין חודשים', recurring: 'חיובים קבועים', settings: 'הגדרות' }[route]}</h1>
-        <button class={`icon-btn ${busy ? 'spin' : ''}`} aria-label="רענון" disabled={busy} onClick={() => refresh()}>
-          <Icon name="refresh" />
-        </button>
+        <span class="top-actions">
+          <button class="icon-btn" aria-label={hidden ? 'הצגת סכומים' : 'הסתרת סכומים'} aria-pressed={hidden} onClick={toggleHidden}>
+            <Icon name={hidden ? 'eyeoff' : 'eye'} />
+          </button>
+          <button class={`icon-btn ${busy ? 'spin' : ''}`} aria-label="רענון" disabled={busy} onClick={() => refresh()}>
+            <Icon name="refresh" />
+          </button>
+        </span>
       </header>
       <div class="pull" style={{ blockSize: `${pull}px`, opacity: Math.min(pull / 70, 1) }} aria-hidden="true">
         <span class={pull >= 70 ? 'ready' : ''}><Icon name="refresh" size={20} /></span>

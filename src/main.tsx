@@ -2,6 +2,13 @@ import { render } from 'preact'
 import './index.css'
 import { App } from './App.tsx'
 
+// Keep Chrome's install prompt so Settings can offer an "install" button.
+addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault()
+  ;(window as any).__installPrompt = e
+  dispatchEvent(new Event('fa:installable'))
+})
+
 render(<App />, document.getElementById('app')!)
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

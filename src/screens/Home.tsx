@@ -104,7 +104,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
                 <button class="cat-row" onClick={() => ctx.go('tx', c.category)}>
                   <span class="cat-name"><i class="dot" style={{ background: catColor(c.category, settings.categories) }} />{c.category}</span>
                   <span class="cat-val">
-                    <CatDelta now={c.total} before={prevCats.get(c.category) ?? 0} />
+                    {prevCats.size > 0 && <CatDelta now={c.total} before={prevCats.get(c.category) ?? 0} />}
                     <Money value={Math.round(c.total)} />
                   </span>
                   <span class="bar thin"><span class="fill" style={{ inlineSize: `${(c.total / max) * 100}%`, background: catColor(c.category, settings.categories) }} /></span>

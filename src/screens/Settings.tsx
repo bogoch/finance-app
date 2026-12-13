@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { readSheet } from 'read-excel-file/browser'
 import type { Ctx } from '../App.tsx'
 import { OTHER, type Settings, type Tx } from '../lib/model.ts'
@@ -37,6 +37,7 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   return (
     <div class="stack settings">
       {msg && <p class="toast" role="status">{msg}</p>}
+      <InstallCard />
       <AccountsCard txs={txs} />
 
       <div class="grid-2">
@@ -170,6 +171,30 @@ function AccountsCard({ txs }: { txs: Tx[] }) {
         })}
       </ul>
       <p class="muted small">כרטיס שלא הייתה בו עסקה יותר משבועיים מסומן, למקרה שהסריקה שלו נתקעה.</p>
+    </Card>
+  )
+}
+
+function InstallCard() {
+  const standalone = matchMedia('(display-mode: standalone)').matches
+  const [can, setCan] = useState(!!(window as any).__installPrompt)
+  useEffect(() => {
+    const on = () => setCan(true)
+    addEventListener('fa:installable', on)
+    return () => removeEventListener('fa:installable', on)
+  }, [])
+  if (standalone || !can) return null
+  return (
+    <Card title="התקנה בטלפון">
+      <p class="muted">האפליקציה תופיע במסך הבית ותיפתח במסך מלא, כמו אפליקציה רגילה.</p>
+      <button class="btn primary" onClick={async () => {
+        const p = (window as any).__installPrompt
+        if (!p) return
+        p.prompt()
+        await p.userChoice
+        ;(window as any).__installPrompt = null
+        setCan(false)
+      }}><Icon name="download" size={18} /> התקנה</button>
     </Card>
   )
 }
