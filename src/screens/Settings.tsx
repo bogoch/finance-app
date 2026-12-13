@@ -1,0 +1,134 @@
+import { useState } from 'preact/hooks'
+import { readSheet } from 'read-excel-file/browser'
+import type { Ctx } from '../App.tsx'
+import { OTHER, type Settings, type Tx } from '../lib/model.ts'
+import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
+import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
+import { Card, Icon, Money } from '../ui.tsx'
+
+export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
+  const s = ctx.data.settings
+  const [budget, setBudget] = useState(s.budget ? String(s.budget) : '')
+  const [threshold, setThreshold] = useState(String(s.alertThreshold))
+  const [newCat, setNewCat] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const save = (next: Partial<Settings>) =>
+    ctx.run(async () => {
+      ctx.setData(await saveSettings(ctx.sheetId, ctx.data, { ...s, ...next }))
+      setMsg('נשמר')
+      setTimeout(() => setMsg(null), 1500)
+    })
+
+  const used = new Map<string, number>()
+  for (const t of txs) used.set(t.category, (used.get(t.category) ?? 0) + 1)
+
+  const upload = (file: File) =>
+    ctx.run(async () => {
+      setMsg(null)
+      const rows = (await readSheet(file)) as unknown[][]
+      const parsed = parseBankSheet(rows)
+      if (!parsed.length) throw new Error('לא מצאתי תנועות בקובץ.')
+      const { data, added, skipped } = await addBankRows(ctx.sheetId, ctx.data, toSheetRows(parsed, new Date().toISOString().slice(0, 10)))
+      ctx.setData(data)
+      setMsg(`נוספו ${added} תנועות בנק${skipped ? ` (${skipped} כבר היו בגיליון)` : ''}.`)
+    })
+
+  return (
+    <div class="stack settings">
+      {msg && <p class="toast" role="status">{msg}</p>}
+
+      <div class="grid-2">
+        <Card title="תקציב חודשי">
+          <p class="muted small">לא חובה. משמש רק למעקב במסך הראשי.</p>
+          <div class="form-inline">
+            <label class="field">
+              <span>סכום לחודש (₪)</span>
+              <input inputMode="numeric" value={budget} placeholder="למשל 6000" onInput={(e) => setBudget((e.target as HTMLInputElement).value.replace(/[^\d]/g, ''))} />
+            </label>
+            <button class="btn primary" onClick={() => save({ budget: Number(budget) > 0 ? Number(budget) : null })}>שמירה</button>
+          </div>
+        </Card>
+
+        <Card title="התראה על חיוב גדול">
+          <p class="muted small">חיוב בודד מעל הסכום הזה יופיע כהתראה במסך הראשי.</p>
+          <div class="form-inline">
+            <label class="field">
+              <span>סף (₪)</span>
+              <input inputMode="numeric" value={threshold} onInput={(e) => setThreshold((e.target as HTMLInputElement).value.replace(/[^\d]/g, ''))} />
+            </label>
+            <button class="btn primary" onClick={() => Number(threshold) > 0 && save({ alertThreshold: Number(threshold) })}>שמירה</button>
+          </div>
+        </Card>
+      </div>
+
+      <Card title="העלאת קובץ בנק">
+        <p class="muted small">
+          באתר אוצר החייל: עובר ושב ← תנועות בחשבון ← ייצוא ל-Excel. תנועות שכבר הועלו לא יוכפלו. חיובי כרטיסי אשראי מהבנק מסומנים "חיוב כרטיס" ולא נספרים פעמיים.
+        </p>
+        <label class="btn primary file-btn">
+          <Icon name="upload" size={18} /> בחירת קובץ Excel
+          <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => {
+            const f = (e.target as HTMLInputElement).files?.[0]
+            if (f) upload(f)
+            ;(e.target as HTMLInputElement).value = ''
+          }} />
+        </label>
+      </Card>
+
+      <Card title="קטגוריות">
+        <ul class="cat-list">
+          {s.categories.map((c, i) => (
+            <li>
+              <span>{c} <span class="muted small">({used.get(c) ?? 0})</span></span>
+              <span class="row-actions">
+                <button class="icon-btn small" aria-label={`הזזה למעלה: ${c}`} disabled={i === 0} onClick={() => {
+                  const list = [...s.categories]; [list[i - 1], list[i]] = [list[i], list[i - 1]]; save({ categories: list })
+                }}>▲</button>
+                {c !== OTHER && (
+                  <button class="btn small ghost" onClick={() => {
+                    const name = prompt('שם חדש לקטגוריה', c)?.trim()
+                    if (name && name !== c && !s.categories.includes(name)) save({ categories: s.categories.map((x) => (x === c ? name : x)) })
+                  }}>שינוי שם</button>
+                )}
+                {c !== OTHER && (
+                  <button class="btn small ghost danger" onClick={() => save({ categories: s.categories.filter((x) => x !== c) })}>מחיקה</button>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div class="form-inline">
+          <label class="field">
+            <span>קטגוריה חדשה</span>
+            <input value={newCat} onInput={(e) => setNewCat((e.target as HTMLInputElement).value)} />
+          </label>
+          <button class="btn" disabled={!newCat.trim() || s.categories.includes(newCat.trim())} onClick={() => {
+            save({ categories: [...s.categories.filter((x) => x !== OTHER), newCat.trim(), OTHER] }); setNewCat('')
+          }}>הוספה</button>
+        </div>
+        <p class="muted small">עסקאות בקטגוריה שנמחקה יעברו ל"אחר" עד שתסווג אותן מחדש. שינוי שם לא מעדכן כללים קיימים.</p>
+      </Card>
+
+      <Card title="כללי סיווג שלי">
+        {ctx.data.rules.length === 0 && <p class="muted small">עוד אין כללים. לחיצה על עסקה ברשימת העסקאות ובחירת קטגוריה יוצרת כלל.</p>}
+        <ul class="cat-list">
+          {ctx.data.rules.map(([m, c]) => (
+            <li>
+              <span><bdi>{m}</bdi> ← {c}</span>
+              <button class="btn small ghost danger" onClick={() => ctx.run(async () => ctx.setData(await deleteRule(ctx.sheetId, ctx.data, m)))}>מחיקה</button>
+            </li>
+          ))}
+        </ul>
+      </Card>
+
+      <Card title="חשבון">
+        <p class="muted small">{txs.length} עסקאות בגיליון · סך הכל הוצאות <Money value={-txs.filter((t) => t.amount < 0).reduce((a, t) => a + t.amount, 0)} /></p>
+        <div class="action-row">
+          <button class="btn" onClick={() => dispatchEvent(new Event('fa:signout'))}>התנתקות מ-Google</button>
+          <button class="btn danger" onClick={() => { if (confirm('לנתק את הגיליון מהאפליקציה בטלפון הזה? הנתונים בגיליון לא יימחקו.')) { clearAll(); location.reload() } }}>ניתוק הגיליון</button>
+        </div>
+      </Card>
+    </div>
+  )
+}

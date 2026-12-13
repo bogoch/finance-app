@@ -1,0 +1,258 @@
+// Pure data logic: parsing sheet rows, categories, aggregates, alerts.
+// No DOM or network here, so it can be unit-tested with node.
+
+export type Tx = {
+  id: string
+  date: string // YYYY-MM-DD
+  amount: number // negative = money out
+  description: string
+  memo: string
+  cardCategory: string
+  account: string
+  merchant: string // normalized description, the key for category rules
+  source: 'card' | 'bank'
+  category: string
+}
+
+export type Settings = {
+  budget: number | null
+  alertThreshold: number
+  categories: string[]
+}
+
+// Categories that are not spending: excluded from totals and charts.
+export const INCOME = 'הכנסה'
+export const CARD_PAYMENT = 'חיוב כרטיס'
+export const NON_SPENDING = new Set([INCOME, CARD_PAYMENT])
+export const OTHER = 'אחר'
+
+export const DEFAULT_CATEGORIES = [
+  'סופר ומכולת',
+  'אוכל בחוץ',
+  'רכב ותחבורה',
+  'ביטוחים',
+  'בריאות',
+  'מנויים',
+  'קניות אונליין',
+  'בילויים',
+  'העברות',
+  'עמלות',
+  'תרומות',
+  OTHER,
+]
+
+export const DEFAULT_SETTINGS: Settings = {
+  budget: null,
+  alertThreshold: 500,
+  categories: DEFAULT_CATEGORIES,
+}
+
+// Built-in keyword rules, checked after the user's own rules.
+const KEYWORDS: [string, string[]][] = [
+  ['סופר ומכולת', ['רמי לוי', 'שופרסל', 'סופר', 'מרקט', 'מכולת', 'ויקטורי', 'יוחננוף', 'אושר עד', 'טיב טעם', 'מזויינס', 'חנות המפעל']],
+  ['אוכל בחוץ', ['מסעד', 'קפה', 'פיצה', 'דומינוס', 'בורגר', 'כוורת', 'חלביה', 'סושי', 'wolt', 'וולט', 'תן ביס', '10bis', 'בלנד', 'תרבוש']],
+  ['רכב ותחבורה', ['דלק', 'פז ', 'פז-', 'yellow', 'סונול', 'דור אלון', 'ten ', 'פנגו', 'מוביט', 'רב קו', 'רכבת', 'חניון', 'גט טקסי', 'gett', 'מ.התחבורה']],
+  ['ביטוחים', ['ביטוח', 'שומרה', 'איילון', 'הראל', 'מגדל', 'הפניקס', 'מנורה', 'כלל ']],
+  ['בריאות', ['מכבי', 'כללית', 'מאוחדת', 'לאומית', 'פארם', 'אופטיקה', 'רופא', 'מרפאה', 'סופר-פארם']],
+  ['מנויים', ['google', 'anthropic', 'claude', 'netflix', 'נטפליקס', 'spotify', 'ספוטיפיי', 'disney', 'דיסני', 'apple.com', 'icloud', 'יס פלאנט', 'yes', 'hot ', 'פרטנר', 'סלקום', 'פלאפון', 'openai', 'youtube']],
+  ['קניות אונליין', ['amazon', 'amzn', 'aliexpress', 'indiegogo', 'ebay', 'shein', 'temu', 'kkstore', 'whop']],
+  ['בילויים', ['כרטיסים', 'סינמה', 'יס פלאנט', 'פאדל', 'הופעה', 'תיאטרון', 'באבא יאגה']],
+  ['העברות', ['bit', 'ביט', 'paybox', 'פייבוקס', 'העברה']],
+  ['עמלות', ['דמי כרטיס', 'עמלה', 'דמי ניהול', 'ריבית']],
+  ['תרומות', ['האגודה למען החייל', 'עמותה', 'תרומה']],
+]
+
+// Hints from the category Visa Cal sends.
+const CARD_CATEGORY_HINTS: Record<string, string> = {
+  'מסעדות': 'אוכל בחוץ',
+  'אנרגיה': 'רכב ותחבורה',
+  'רפואה ובריאות': 'בריאות',
+  'עמותות ותרומות': 'תרומות',
+  'פנאי בילוי': 'בילויים',
+  'משחקי מזל': 'בילויים',
+  'אופנה': 'קניות אונליין',
+  'ביטוח': 'ביטוחים',
+  'תקשורת': 'מנויים',
+}
+
+export function normalizeMerchant(description: string): string {
+  let s = description.trim().replace(/\s+/g, ' ')
+  // "AMAZON MKTPL*510Y64RB2" -> "AMAZON MKTPL"
+  s = s.replace(/\*.*$/, '')
+  // drop long digit runs and trailing reference codes
+  s = s.replace(/\b[A-Z0-9]*\d[A-Z0-9]{4,}\b/gi, '').replace(/\d{3,}/g, '')
+  return s.replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+export function categorize(
+  tx: Pick<Tx, 'merchant' | 'description' | 'cardCategory' | 'source' | 'amount'>,
+  rules: Map<string, string>,
+): string {
+  const own = rules.get(tx.merchant)
+  if (own) return own
+  const d = tx.description.toLowerCase()
+  if (tx.source === 'bank') {
+    if (/^(ישראכרט|כאל|לאומי קארד|מקס|ויזה|אמריקן)/.test(tx.description.trim())) return CARD_PAYMENT
+    if (tx.amount > 0) return INCOME
+  }
+  for (const [cat, words] of KEYWORDS) {
+    if (words.some((w) => d.includes(w.toLowerCase()))) return cat
+  }
+  if (tx.cardCategory) {
+    if (CARD_CATEGORY_HINTS[tx.cardCategory]) return CARD_CATEGORY_HINTS[tx.cardCategory]
+    if (tx.cardCategory === 'מזון ומשקאות') return 'סופר ומכולת'
+  }
+  return OTHER
+}
+
+// "04/12/2026" or "2026-12-04" or a Sheets serial number -> "2026-12-04"
+export function parseDate(v: unknown): string | null {
+  if (typeof v === 'number' && isFinite(v)) {
+    const ms = Math.round((v - 25569) * 86400000)
+    return new Date(ms).toISOString().slice(0, 10)
+  }
+  const s = String(v ?? '').trim()
+  let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/)
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`
+  return null
+}
+
+export function rowsToTxs(values: unknown[][], rules: Map<string, string>): Tx[] {
+  if (!values.length) return []
+  const header = values[0].map((h) => String(h).trim())
+  const col = (name: string) => header.indexOf(name)
+  const c = {
+    date: col('date'),
+    amount: col('amount'),
+    description: col('description'),
+    memo: col('memo'),
+    category: col('category'),
+    account: col('account'),
+    hash: col('hash'),
+    by: col('scraped by'),
+  }
+  const out: Tx[] = []
+  values.slice(1).forEach((r, i) => {
+    const date = parseDate(r[c.date])
+    const amount = Number(r[c.amount])
+    if (!date || !isFinite(amount)) return
+    const description = String(r[c.description] ?? '')
+    const source: Tx['source'] = String(r[c.by] ?? '') === 'bank-upload' ? 'bank' : 'card'
+    const base = {
+      id: String(r[c.hash] ?? '') || `row-${i + 2}`,
+      date,
+      amount,
+      description,
+      memo: String(r[c.memo] ?? ''),
+      cardCategory: String(r[c.category] ?? ''),
+      account: String(r[c.account] ?? ''),
+      merchant: normalizeMerchant(description),
+      source,
+    }
+    out.push({ ...base, category: categorize(base, rules) })
+  })
+  return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+}
+
+export const isSpending = (t: Tx) => !NON_SPENDING.has(t.category)
+
+/** Net spending (positive number). Card refunds reduce it. */
+export function spend(txs: Tx[]): number {
+  return -txs.filter(isSpending).reduce((s, t) => s + t.amount, 0)
+}
+
+export const monthKey = (date: string) => date.slice(0, 7)
+
+export function addMonths(key: string, n: number): string {
+  const [y, m] = key.split('-').map(Number)
+  const d = new Date(Date.UTC(y, m - 1 + n, 1))
+  return d.toISOString().slice(0, 7)
+}
+
+/** Month-to-date vs the same day-of-month last month. */
+export function monthToDate(txs: Tx[], today: string) {
+  const cur = monthKey(today)
+  const prev = addMonths(cur, -1)
+  const day = today.slice(8, 10)
+  const thisMonth = txs.filter((t) => monthKey(t.date) === cur)
+  const lastSameTime = txs.filter((t) => monthKey(t.date) === prev && t.date.slice(8, 10) <= day)
+  const now = spend(thisMonth)
+  const before = spend(lastSameTime)
+  const change = before > 0 ? (now - before) / before : null
+  return { now, before, change, thisMonth }
+}
+
+export function byCategory(txs: Tx[]): { category: string; total: number }[] {
+  const m = new Map<string, number>()
+  for (const t of txs.filter(isSpending)) m.set(t.category, (m.get(t.category) ?? 0) - t.amount)
+  return [...m.entries()]
+    .map(([category, total]) => ({ category, total }))
+    .filter((x) => x.total > 0.005)
+    .sort((a, b) => b.total - a.total)
+}
+
+export function monthlyTotals(txs: Tx[], lastMonth: string, count: number) {
+  const months = Array.from({ length: count }, (_, i) => addMonths(lastMonth, i - count + 1))
+  return months.map((m) => {
+    const inMonth = txs.filter((t) => monthKey(t.date) === m)
+    return { month: m, total: spend(inMonth), categories: byCategory(inMonth) }
+  })
+}
+
+export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: string; date: string }
+
+const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
+
+export function findAlerts(txs: Tx[], today: string, threshold: number): Alert[] {
+  const alerts: Alert[] = []
+  const recent = txs.filter((t) => daysBetween(t.date, today) <= 45 && t.amount < 0 && isSpending(t))
+
+  // Duplicate charge: same merchant, same amount, same day.
+  const seen = new Map<string, Tx[]>()
+  for (const t of recent) {
+    const k = `${t.merchant}|${t.amount}|${t.date}`
+    seen.set(k, [...(seen.get(k) ?? []), t])
+  }
+  for (const [k, list] of seen) {
+    if (list.length > 1) {
+      const t = list[0]
+      alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${t.description} באותו יום` })
+    }
+  }
+
+  // Large charge.
+  for (const t of recent) {
+    if (-t.amount >= threshold && daysBetween(t.date, today) <= 30) {
+      alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${t.description}` })
+    }
+  }
+
+  // Subscription price went up: one charge a month, latest higher than the month before.
+  const byMerchant = new Map<string, Tx[]>()
+  for (const t of txs.filter((t) => t.amount < 0 && isSpending(t))) {
+    byMerchant.set(t.merchant, [...(byMerchant.get(t.merchant) ?? []), t])
+  }
+  for (const [merchant, list] of byMerchant) {
+    const perMonth = new Map<string, Tx[]>()
+    for (const t of list) perMonth.set(monthKey(t.date), [...(perMonth.get(monthKey(t.date)) ?? []), t])
+    const months = [...perMonth.keys()].sort()
+    if (months.length < 2 || [...perMonth.values()].some((l) => l.length > 1)) continue
+    const last = months[months.length - 1]
+    const prev = months[months.length - 2]
+    if (addMonths(prev, 1) !== last) continue
+    const a = perMonth.get(prev)![0]
+    const b = perMonth.get(last)![0]
+    if (daysBetween(b.date, today) > 45) continue
+    if (-b.amount > -a.amount * 1.01 && -b.amount - -a.amount >= 1) {
+      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, text: `${b.description} התייקר: ₪${fmt(-a.amount)} ← ₪${fmt(-b.amount)}` })
+    }
+  }
+  return alerts.sort((x, y) => (x.date < y.date ? 1 : -1))
+}
+
+export function fmt(n: number): string {
+  const whole = Math.abs(n) >= 1000 || Number.isInteger(n)
+  return n.toLocaleString('he-IL', { maximumFractionDigits: whole ? 0 : 2, minimumFractionDigits: whole ? 0 : 2 })
+}

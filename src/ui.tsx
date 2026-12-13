@@ -1,0 +1,99 @@
+import type { ComponentChildren } from 'preact'
+import { fmt } from './lib/model.ts'
+
+const PATHS: Record<string, string> = {
+  home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+  list: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01',
+  chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2-1.2L14.5 3h-4l-.4 2.6a7.6 7.6 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z',
+  refresh: 'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5',
+  wallet: 'M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2zm14 7h.01',
+  alert: 'M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  close: 'M18 6 6 18M6 6l12 12',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm10 2-4.3-4.3',
+  chevron: 'm15 18-6-6 6-6',
+  upload: 'M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
+}
+
+export function Icon({ name, size = 22 }: { name: string; size?: number }) {
+  return (
+    <svg class={`icon icon-${name}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d={PATHS[name]} />
+    </svg>
+  )
+}
+
+export function Money({ value, signed = false }: { value: number; signed?: boolean }) {
+  const neg = value < 0
+  const s = signed && !neg && value > 0 ? '+' : neg && signed ? '-' : ''
+  return <bdi class="money" dir="ltr">{s}₪{fmt(Math.abs(value))}</bdi>
+}
+
+export function Card({ children, title, action }: { children: ComponentChildren; title?: string; action?: ComponentChildren }) {
+  return (
+    <section class="card">
+      {(title || action) && (
+        <div class="card-head">
+          {title && <h2>{title}</h2>}
+          {action}
+        </div>
+      )}
+      {children}
+    </section>
+  )
+}
+
+export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ComponentChildren }) {
+  if (!open) return null
+  return (
+    <div class="sheet-backdrop" onClick={onClose}>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div class="sheet-head">
+          <h2>{title}</h2>
+          <button class="icon-btn" aria-label="סגירה" onClick={onClose}><Icon name="close" /></button>
+        </div>
+        <div class="sheet-body">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+const HE_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר']
+export const monthName = (key: string, withYear = false) => {
+  const [y, m] = key.split('-').map(Number)
+  return withYear ? `${HE_MONTHS[m - 1]} ${y}` : HE_MONTHS[m - 1]
+}
+export const shortDate = (iso: string) => `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}`
+
+export function dayLabel(iso: string, today: string): string {
+  const diff = Math.round((Date.parse(today) - Date.parse(iso)) / 86400000)
+  if (diff === 0) return 'היום'
+  if (diff === 1) return 'אתמול'
+  const days = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת']
+  const d = new Date(iso + 'T12:00:00Z')
+  return `יום ${days[d.getUTCDay()]}, ${shortDate(iso)}`
+}
+
+export function since(iso: string | null): { text: string; stale: boolean } {
+  if (!iso) return { text: 'לא ידוע', stale: true }
+  const t = iso.length <= 10 ? Date.parse(iso + 'T12:00:00') : Date.parse(iso)
+  const h = (Date.now() - t) / 3600000
+  const stale = h > 24
+  if (iso.length <= 10) return { text: iso === todayIso() ? 'היום' : `ב-${shortDate(iso)}`, stale: h > 36 }
+  if (h < 1) return { text: 'לפני פחות משעה', stale }
+  if (h < 24) return { text: `לפני ${Math.round(h)} שעות`, stale }
+  return { text: `לפני ${Math.round(h / 24)} ימים`, stale }
+}
+
+export const todayIso = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// Validated categorical order (dataviz reference palette). Categories past 8 share a neutral slate;
+// every category is always named in text next to its color, so identity never relies on color alone.
+const PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
+export const catColor = (cat: string, cats: string[]) => {
+  const i = cats.indexOf(cat)
+  return i >= 0 && i < PALETTE.length ? PALETTE[i] : '#8a94a6'
+}

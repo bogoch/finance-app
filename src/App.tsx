@@ -1,0 +1,177 @@
+import { useEffect, useMemo, useState } from 'preact/hooks'
+import { signIn, signOut, storedToken, AuthError, parseSheetId } from './lib/google.ts'
+import { cached, getSheetId, setSheetId, clearAll, load, txsOf, type Data } from './lib/store.ts'
+import { Home } from './screens/Home.tsx'
+import { Transactions } from './screens/Transactions.tsx'
+import { Months } from './screens/Months.tsx'
+import { SettingsScreen } from './screens/Settings.tsx'
+import { Icon } from './ui.tsx'
+
+type Route = 'home' | 'tx' | 'months' | 'settings'
+const routeFromHash = (): Route => {
+  const h = location.hash.replace('#/', '')
+  return (['tx', 'months', 'settings'] as const).includes(h as any) ? (h as Route) : 'home'
+}
+
+export type Ctx = {
+  sheetId: string
+  data: Data
+  setData: (d: Data) => void
+  run: (fn: () => Promise<void>) => Promise<void>
+  go: (r: Route, query?: string) => void
+}
+
+export function App() {
+  const [sheetId, setSid] = useState(getSheetId())
+  const [data, setData] = useState<Data | null>(cached())
+  const [route, setRoute] = useState<Route>(routeFromHash())
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [needAuth, setNeedAuth] = useState(!storedToken())
+  const [txQuery, setTxQuery] = useState('')
+
+  useEffect(() => {
+    const on = () => setRoute(routeFromHash())
+    addEventListener('hashchange', on)
+    return () => removeEventListener('hashchange', on)
+  }, [])
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await fn()
+    } catch (e) {
+      if (e instanceof AuthError) setNeedAuth(true)
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const refresh = (id = sheetId) =>
+    run(async () => {
+      if (!id) return
+      if (!storedToken()) {
+        await signIn()
+        setNeedAuth(false)
+      }
+      setData(await load(id))
+    })
+
+  // Load fresh data on open when we already have a valid token.
+  useEffect(() => {
+    if (sheetId && storedToken()) refresh()
+  }, [])
+
+  const go = (r: Route, query = '') => {
+    setTxQuery(query)
+    location.hash = r === 'home' ? '#/' : `#/${r}`
+  }
+
+  if (!sheetId) {
+    return (
+      <Setup
+        onDone={(id) => {
+          setSheetId(id)
+          setSid(id)
+          refresh(id)
+        }}
+        busy={busy}
+        error={error}
+      />
+    )
+  }
+
+  if (!data) {
+    return (
+      <div class="center-screen">
+        <div class="logo-badge"><Icon name="wallet" /></div>
+        <h1>הכסף שלי</h1>
+        <p class="muted">מתחבר לגיליון של moneyman</p>
+        {error && <p class="error">{error}</p>}
+        <button class="btn primary big" disabled={busy} onClick={() => refresh()}>
+          {busy ? 'טוען...' : 'התחברות עם Google'}
+        </button>
+        <button class="btn link" onClick={() => { clearAll(); setSid(null) }}>החלפת גיליון</button>
+      </div>
+    )
+  }
+
+  const ctx: Ctx = { sheetId, data, setData, run, go }
+
+  return (
+    <div class="shell">
+      <header class="topbar">
+        <h1>{{ home: 'הכסף שלי', tx: 'עסקאות', months: 'השוואה בין חודשים', settings: 'הגדרות' }[route]}</h1>
+        <button class={`icon-btn ${busy ? 'spin' : ''}`} aria-label="רענון" disabled={busy} onClick={() => refresh()}>
+          <Icon name="refresh" />
+        </button>
+      </header>
+      {(error || needAuth) && (
+        <div class="banner">
+          <span>{error ?? 'ההתחברות פגה. הנתונים המוצגים מהפעם הקודמת.'}</span>
+          {needAuth && <button class="btn small" onClick={() => refresh()}>התחבר</button>}
+        </div>
+      )}
+      <main class="content">
+        <Screen route={route} ctx={ctx} txQuery={txQuery} />
+      </main>
+      <nav class="tabbar">
+        {(
+          [
+            ['home', 'בית', 'home'],
+            ['tx', 'עסקאות', 'list'],
+            ['months', 'חודשים', 'chart'],
+            ['settings', 'הגדרות', 'gear'],
+          ] as const
+        ).map(([r, label, icon]) => (
+          <a href={r === 'home' ? '#/' : `#/${r}`} class={route === r ? 'active' : ''} aria-current={route === r ? 'page' : undefined}>
+            <Icon name={icon} />
+            <span>{label}</span>
+          </a>
+        ))}
+      </nav>
+      <SignOutHook onSignOut={() => { signOut(); setNeedAuth(true) }} />
+    </div>
+  )
+}
+
+function Screen({ route, ctx, txQuery }: { route: Route; ctx: Ctx; txQuery: string }) {
+  const txs = useMemo(() => txsOf(ctx.data), [ctx.data])
+  if (route === 'tx') return <Transactions ctx={ctx} txs={txs} initialCategory={txQuery} />
+  if (route === 'months') return <Months txs={txs} />
+  if (route === 'settings') return <SettingsScreen ctx={ctx} txs={txs} />
+  return <Home ctx={ctx} txs={txs} />
+}
+
+// Lets the settings screen ask for sign-out without prop drilling.
+function SignOutHook({ onSignOut }: { onSignOut: () => void }) {
+  useEffect(() => {
+    const on = () => onSignOut()
+    addEventListener('fa:signout', on)
+    return () => removeEventListener('fa:signout', on)
+  }, [])
+  return null
+}
+
+function Setup({ onDone, busy, error }: { onDone: (id: string) => void; busy: boolean; error: string | null }) {
+  const [link, setLink] = useState('')
+  const id = parseSheetId(link)
+  return (
+    <div class="center-screen">
+      <div class="logo-badge"><Icon name="wallet" /></div>
+      <h1>הכסף שלי</h1>
+      <p class="muted">הדבק את הקישור לגיליון Google Sheets של moneyman. הקישור נשמר רק בטלפון הזה.</p>
+      <label class="field">
+        <span>קישור לגיליון</span>
+        <input dir="ltr" inputMode="url" placeholder="https://docs.google.com/spreadsheets/d/..." value={link} onInput={(e) => setLink((e.target as HTMLInputElement).value)} />
+      </label>
+      {link && !id && <p class="error">זה לא נראה כמו קישור לגיליון Google Sheets.</p>}
+      {error && <p class="error">{error}</p>}
+      <button class="btn primary big" disabled={!id || busy} onClick={() => id && onDone(id)}>
+        {busy ? 'מתחבר...' : 'המשך והתחברות עם Google'}
+      </button>
+    </div>
+  )
+}
