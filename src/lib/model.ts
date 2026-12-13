@@ -12,6 +12,7 @@ export type Tx = {
   merchant: string // normalized description, the key for category rules
   source: 'card' | 'bank'
   category: string
+  time: number | null // exact purchase time when the card company sends one (ms)
 }
 
 export type Settings = {
@@ -131,6 +132,16 @@ export function parseDate(v: unknown): string | null {
   return null
 }
 
+// moneyman's hash starts with the transaction's ISO time. Times at exactly local midnight
+// (21:00 or 22:00 UTC) mean the card company sent a date only.
+function timeFromHash(hash: string): number | null {
+  const m = hash.match(/^(\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2}):\d{2}(?:\.\d+)?Z)_/)
+  if (!m) return null
+  if ((m[2] === '21' || m[2] === '22') && m[3] === '00') return null
+  const t = Date.parse(m[1])
+  return isFinite(t) ? t : null
+}
+
 export function rowsToTxs(values: unknown[][], rules: Map<string, string>): Tx[] {
   if (!values.length) return []
   const header = values[0].map((h) => String(h).trim())
@@ -162,10 +173,11 @@ export function rowsToTxs(values: unknown[][], rules: Map<string, string>): Tx[]
       account: String(r[c.account] ?? ''),
       merchant: normalizeMerchant(description),
       source,
+      time: timeFromHash(String(r[c.hash] ?? '')),
     }
     out.push({ ...base, category: categorize(base, rules) })
   })
-  return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+  return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.time ?? 0) - (a.time ?? 0)))
 }
 
 export const isSpending = (t: Tx) => !NON_SPENDING.has(t.category)
@@ -292,8 +304,11 @@ export function findAlerts(txs: Tx[], today: string, threshold: number): Alert[]
     const k = `${t.merchant}|${t.amount}|${t.date}`
     seen.set(k, [...(seen.get(k) ?? []), t])
   }
-  for (const [k, list] of seen) {
-    if (list.length > 1) {
+  for (const [k, all] of seen) {
+    // Two coffees in one day are normal: when exact times are known, only charges within
+    // 10 minutes of each other count, and tiny amounts never do.
+    const list = all.filter((t, i) => all.some((o, j) => j !== i && (t.time === null || o.time === null || Math.abs(t.time - o.time) <= 600_000)))
+    if (list.length > 1 && -list[0].amount >= 20) {
       const t = list[0]
       alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${displayName(t.description)} באותו יום` })
     }
@@ -301,7 +316,11 @@ export function findAlerts(txs: Tx[], today: string, threshold: number): Alert[]
 
   // Large charge.
   for (const t of recent) {
-    if (-t.amount >= threshold && daysBetween(t.date, today) <= 30) {
+    // Rent and other big bills that come every month are expected, not alerts.
+    const regular = txs.some(
+      (o) => o !== t && o.merchant === t.merchant && o.date < t.date && daysBetween(o.date, t.date) <= 70 && Math.abs(o.amount - t.amount) <= -t.amount * 0.15,
+    )
+    if (-t.amount >= threshold && daysBetween(t.date, today) <= 30 && !regular) {
       alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${displayName(t.description)}` })
     }
   }

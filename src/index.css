@@ -48,7 +48,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { min-block-size: 100dvh; overflow-x: clip; }
+body { min-block-size: 100dvh; overflow-x: clip; overscroll-behavior-y: contain; }
 button, input, select { font: inherit; color: inherit; }
 h1, h2, h3, p { margin: 0; }
 .muted { color: var(--text-2); }
@@ -296,3 +296,8 @@ button.tx-row:active { background: var(--surface-2); }
 .neg { color: var(--up); }
 .flow-summary { font-size: 1rem; margin-block-end: 12px; }
 .in-dot { background: var(--down); } .out-dot { background: var(--up); }
+
+/* Pull to refresh */
+.pull { display: flex; align-items: flex-end; justify-content: center; overflow: hidden; transition: block-size 0.15s; }
+.pull span { color: var(--text-2); padding-block-end: 8px; transition: transform 0.2s, color 0.2s; }
+.pull span.ready { color: var(--brand); transform: rotate(180deg); }

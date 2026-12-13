@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { signIn, signOut, storedToken, AuthError, parseSheetId } from './lib/google.ts'
 import { cached, getSheetId, setSheetId, clearAll, load, txsOf, type Data } from './lib/store.ts'
 import { Home } from './screens/Home.tsx'
@@ -30,6 +30,10 @@ export function App() {
   const [error, setError] = useState<string | null>(null)
   const [needAuth, setNeedAuth] = useState(!storedToken())
   const [txQuery, setTxQuery] = useState('')
+  const busyRef = useRef(false)
+  busyRef.current = busy
+  const dataRef = useRef(data)
+  dataRef.current = data
 
   useEffect(() => {
     const on = () => setRoute(routeFromHash())
@@ -64,6 +68,33 @@ export function App() {
   useEffect(() => {
     if (sheetId && storedToken()) refresh()
   }, [])
+
+  // Refresh when the app comes back to the foreground and the data is more than 5 minutes old.
+  useEffect(() => {
+    const on = () => {
+      if (document.visibilityState !== 'visible' || !sheetId || !storedToken() || busyRef.current) return
+      const age = Date.now() - (dataRef.current?.loadedAt ?? 0)
+      if (age > 5 * 60_000) refreshRef.current()
+    }
+    document.addEventListener('visibilitychange', on)
+    return () => document.removeEventListener('visibilitychange', on)
+  }, [sheetId])
+
+  const [online, setOnline] = useState(navigator.onLine)
+  useEffect(() => {
+    const up = () => setOnline(true)
+    const down = () => setOnline(false)
+    addEventListener('online', up)
+    addEventListener('offline', down)
+    return () => {
+      removeEventListener('online', up)
+      removeEventListener('offline', down)
+    }
+  }, [])
+
+  const refreshRef = useRef(refresh)
+  refreshRef.current = refresh
+  const pull = usePullToRefresh(() => { if (!busyRef.current) refreshRef.current() })
 
   const go = (r: Route, query = '') => {
     setTxQuery(query)
@@ -109,7 +140,11 @@ export function App() {
           <Icon name="refresh" />
         </button>
       </header>
-      {(error || needAuth) && (
+      <div class="pull" style={{ blockSize: `${pull}px`, opacity: Math.min(pull / 70, 1) }} aria-hidden="true">
+        <span class={pull >= 70 ? 'ready' : ''}><Icon name="refresh" size={20} /></span>
+      </div>
+      {!online && <div class="banner">אין חיבור לאינטרנט. מוצגים הנתונים מהפעם הקודמת.</div>}
+      {online && (error || needAuth) && (
         <div class="banner">
           <span>{error ?? 'ההתחברות פגה. הנתונים המוצגים מהפעם הקודמת.'}</span>
           {needAuth && <button class="btn small" onClick={() => refresh()}>התחבר</button>}
@@ -177,4 +212,36 @@ function Setup({ onDone, busy, error }: { onDone: (id: string) => void; busy: bo
       </button>
     </div>
   )
+}
+
+/** Pull down from the top of the page to refresh. Returns the current pull distance in px. */
+function usePullToRefresh(onRefresh: () => void): number {
+  const [dist, setDist] = useState(0)
+  useEffect(() => {
+    let startY: number | null = null
+    let d = 0
+    const start = (e: TouchEvent) => {
+      startY = scrollY <= 0 && !document.querySelector('.sheet') ? e.touches[0].clientY : null
+    }
+    const move = (e: TouchEvent) => {
+      if (startY === null) return
+      d = Math.max(0, Math.min(110, (e.touches[0].clientY - startY) * 0.5))
+      setDist(d)
+    }
+    const end = () => {
+      if (startY !== null && d >= 70) onRefresh()
+      startY = null
+      d = 0
+      setDist(0)
+    }
+    addEventListener('touchstart', start, { passive: true })
+    addEventListener('touchmove', move, { passive: true })
+    addEventListener('touchend', end)
+    return () => {
+      removeEventListener('touchstart', start)
+      removeEventListener('touchmove', move)
+      removeEventListener('touchend', end)
+    }
+  }, [])
+  return dist
 }

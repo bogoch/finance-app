@@ -121,3 +121,29 @@ test('monthly flow: income from the bank, card payments not counted twice', () =
   assert.equal(f.net, 5000)
   assert.equal(f.hasBank, true)
 })
+
+test('duplicate alert: needs close times when known, ignores tiny amounts', () => {
+  const r = (hash: string, amount: number, desc: string) => ['06/03/2026', amount, desc, '', '', '430', hash, '', '2026-03-07', 'moneyman', '', 'ILS']
+  const txs = rowsToTxs([
+    H,
+    r('2026-03-06T08:00:00.000Z_-40_coffee', -40, 'קפה'),
+    r('2026-03-06T15:00:00.000Z_-40_coffee', -40, 'קפה'),
+    r('2026-03-06T10:00:00.000Z_-12_x', -12, 'קיוסק'),
+    r('2026-03-06T10:01:00.000Z_-12_y', -12, 'קיוסק'),
+    r('2026-03-06T12:00:00.000Z_-90_a', -90, 'חנות'),
+    r('2026-03-06T12:02:00.000Z_-90_b', -90, 'חנות'),
+    r('2026-03-05T22:00:00.000Z_-60_p', -60, 'חניון'),
+    r('2026-03-05T22:00:00.000Z_-60_q', -60, 'חניון'),
+  ], new Map())
+  const dups = findAlerts(txs, '2026-03-07', 5000).filter((a) => a.kind === 'duplicate').map((a) => a.text)
+  assert.equal(dups.length, 2)
+  assert.ok(dups.some((t) => t.includes('חנות')))
+  assert.ok(dups.some((t) => t.includes('חניון')))
+})
+
+test('large alert skips a big bill that comes every month', () => {
+  const txs = rowsToTxs([H, row('05/02/2026', -3200, 'שכר דירה'), row('05/03/2026', -3200, 'שכר דירה'), row('06/03/2026', -900, 'מקרר')], new Map())
+  const large = findAlerts(txs, '2026-03-10', 500).filter((a) => a.kind === 'large').map((a) => a.text)
+  assert.equal(large.length, 1)
+  assert.ok(large[0].includes('מקרר'))
+})

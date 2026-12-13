@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, monthKey, monthToDate, type Tx } from '../lib/model.ts'
+import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, monthKey, monthToDate, type Tx } from '../lib/model.ts'
 import { findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
@@ -115,7 +115,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
 
         <Card title="עסקאות אחרונות" class="area-recent" action={<a class="pill" href="#/tx">הכל</a>}>
           <ul class="tx-list">
-            {txs.slice(0, 5).map((t) => <TxRow tx={t} cats={settings.categories} onClick={() => setOpen(t)} />)}
+            {txs.filter((t) => t.category !== CARD_PAYMENT).slice(0, 5).map((t) => <TxRow tx={t} cats={settings.categories} onClick={() => setOpen(t)} />)}
           </ul>
         </Card>
       </div>
