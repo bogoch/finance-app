@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { readSheet } from 'read-excel-file/browser'
 import type { Ctx } from '../App.tsx'
-import { OTHER, displayName, type Settings, type Tx } from '../lib/model.ts'
+import { OTHER, displayName, spend, type Settings, type Tx } from '../lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
 import { Card, Icon, Money, catColor, todayIso } from '../ui.tsx'
@@ -130,7 +130,7 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       </Card>
 
       <Card title="חשבון">
-        <p class="muted small">{txs.length} עסקאות בגיליון · סך הכל הוצאות <Money value={-txs.filter((t) => t.amount < 0).reduce((a, t) => a + t.amount, 0)} /></p>
+        <p class="muted small">{txs.length} עסקאות בגיליון · סך הכל הוצאות <Money value={Math.round(spend(txs))} /></p>
         <div class="action-row">
           <button class="btn" onClick={() => dispatchEvent(new Event('fa:signout'))}>התנתקות מ-Google</button>
           <button class="btn danger" onClick={() => { if (confirm('לנתק את הגיליון מהאפליקציה בטלפון הזה? הנתונים בגיליון לא יימחקו.')) { clearAll(); location.reload() } }}>ניתוק הגיליון</button>

@@ -97,17 +97,19 @@ function hasWord(text: string, word: string): boolean {
   return new RegExp(`(^|[^a-z])${esc}`).test(text)
 }
 
+const CARD_BILL = /^(ישראכרט|כאל|כ\.א\.ל|לאומי קארד|מקס|max|ויזה|אמריקן|דיינרס|כרטיסי אשראי)/i
+
 export function categorize(
   tx: Pick<Tx, 'merchant' | 'description' | 'cardCategory' | 'source' | 'amount'>,
   rules: Map<string, string>,
 ): string {
+  // Card bills in the bank file are always "card payment", even if a rule says otherwise:
+  // the card transactions themselves are already counted.
+  if (tx.source === 'bank' && CARD_BILL.test(tx.description.trim())) return CARD_PAYMENT
   const own = rules.get(tx.merchant)
   if (own) return own
   const d = tx.description.toLowerCase()
-  if (tx.source === 'bank') {
-    if (/^(ישראכרט|כאל|לאומי קארד|מקס|ויזה|אמריקן)/.test(tx.description.trim())) return CARD_PAYMENT
-    if (tx.amount > 0) return INCOME
-  }
+  if (tx.source === 'bank' && tx.amount > 0) return INCOME
   for (const [cat, words] of KEYWORDS) {
     if (words.some((w) => hasWord(d, w))) return cat
   }
@@ -347,6 +349,32 @@ export function displayName(desc: string): string {
   return out.join(' ').trim() || desc.trim()
 }
 
+/**
+ * Consecutive months, ending at the merchant's latest month, in which it charged exactly once.
+ * Earlier months with extra charges don't matter, so one odd month doesn't hide a subscription.
+ */
+export function singleChargeRun(list: Tx[]): Tx[] {
+  const perMonth = new Map<string, Tx[]>()
+  for (const t of list) perMonth.set(monthKey(t.date), [...(perMonth.get(monthKey(t.date)) ?? []), t])
+  const months = [...perMonth.keys()].sort()
+  const out: Tx[] = []
+  let m = months[months.length - 1]
+  while (m && perMonth.get(m)?.length === 1) {
+    out.unshift(perMonth.get(m)![0])
+    m = addMonths(m, -1)
+  }
+  return out
+}
+
+/** How far apart days of the month are, treating the month as a circle (30th and 1st are 1-2 days apart). */
+export function daySpread(days: number[]): number {
+  const s = [...new Set(days)].sort((a, b) => a - b)
+  if (s.length < 2) return 0
+  let maxGap = 31 - s[s.length - 1] + s[0]
+  for (let i = 1; i < s.length; i++) maxGap = Math.max(maxGap, s[i] - s[i - 1])
+  return 31 - maxGap
+}
+
 export function findAlerts(txs: Tx[], today: string, threshold: number): Alert[] {
   const alerts: Alert[] = []
   const recent = txs.filter((t) => daysBetween(t.date, today) <= 45 && t.amount < 0 && isSpending(t))
@@ -388,23 +416,15 @@ export function findAlerts(txs: Tx[], today: string, threshold: number): Alert[]
     byMerchant.set(t.merchant, [...(byMerchant.get(t.merchant) ?? []), t])
   }
   for (const [merchant, list] of byMerchant) {
-    const perMonth = new Map<string, Tx[]>()
-    for (const t of list) perMonth.set(monthKey(t.date), [...(perMonth.get(monthKey(t.date)) ?? []), t])
-    if ([...perMonth.values()].some((l) => l.length > 1)) continue
-    const months = [...perMonth.keys()].sort()
-    const last = months[months.length - 1]
-    // Run of consecutive months ending at the latest one.
-    const run = [last]
-    while (perMonth.has(addMonths(run[0], -1))) run.unshift(addMonths(run[0], -1))
+    const run = singleChargeRun(list)
     if (run.length < 3) continue
-    const b = perMonth.get(last)![0]
+    const b = run[run.length - 1]
     if (daysBetween(b.date, today) > 45) continue
-    const before = run.slice(0, -1).map((m) => perMonth.get(m)![0])
+    const before = run.slice(0, -1)
     const prices = before.map((t) => -t.amount)
     const lo = Math.min(...prices), hi = Math.max(...prices)
     if ((hi - lo) / lo > 0.03) continue
-    const days = [...before, b].map((t) => Number(t.date.slice(8, 10)))
-    if (Math.max(...days) - Math.min(...days) > 6) continue
+    if (daySpread(run.map((t) => Number(t.date.slice(8, 10)))) > 6) continue
     const prev = before[before.length - 1]
     if (-b.amount >= hi * 1.05 && -b.amount - hi >= 3) {
       alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, text: `המנוי ב-${displayName(b.description)} התייקר: ₪${fmt(-prev.amount)} ← ₪${fmt(-b.amount)}` })

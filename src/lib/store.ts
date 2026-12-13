@@ -59,8 +59,10 @@ function lastRunFrom(status: unknown[][] | undefined, rows: unknown[][]): string
   if (fromStatus) return String(fromStatus)
   // Fallback: newest "scraped at" date in the data (date only).
   const idx = (rows[0] ?? []).indexOf('scraped at')
+  const by = (rows[0] ?? []).indexOf('scraped by')
   let best: string | null = null
   for (const r of rows.slice(1)) {
+    if (r[by] === 'bank-upload') continue
     const d = parseDate(r[idx])
     if (d && (!best || d > best)) best = d
   }
@@ -96,8 +98,14 @@ function token() {
   return t
 }
 
+// Re-reads the rules tab before writing, so a rule saved on another device isn't lost.
+async function freshRules(sheetId: string): Promise<[string, string][]> {
+  const r = await batchGet(token(), sheetId, ['_rules!A:B'])
+  return (r._rules ?? []).slice(1).filter((x) => x[0] && x[1]).map((x) => [String(x[0]), String(x[1])])
+}
+
 export async function saveRule(sheetId: string, d: Data, merchant: string, category: string): Promise<Data> {
-  const rules = d.rules.filter(([m]) => m !== merchant)
+  const rules = (await freshRules(sheetId)).filter(([m]) => m !== merchant)
   rules.push([merchant, category])
   await ensureTab(token(), sheetId, '_rules', ['merchant', 'category'])
   await overwrite(token(), sheetId, '_rules', [['merchant', 'category'], ...rules])
@@ -107,7 +115,7 @@ export async function saveRule(sheetId: string, d: Data, merchant: string, categ
 }
 
 export async function deleteRule(sheetId: string, d: Data, merchant: string): Promise<Data> {
-  const rules = d.rules.filter(([m]) => m !== merchant)
+  const rules = (await freshRules(sheetId)).filter(([m]) => m !== merchant)
   await ensureTab(token(), sheetId, '_rules', ['merchant', 'category'])
   await overwrite(token(), sheetId, '_rules', [['merchant', 'category'], ...rules])
   const nd = { ...d, rules }
@@ -138,9 +146,18 @@ export async function dismiss(sheetId: string, d: Data, id: string): Promise<Dat
 
 /** Appends bank rows that are not in the sheet yet. Returns how many were added. */
 export async function addBankRows(sheetId: string, d: Data, rows: (string | number)[][]): Promise<{ data: Data; added: number; skipped: number }> {
+  // Compare against the sheet as it is now (another device may have uploaded the same file).
+  const latest = await load(sheetId)
+  d = { ...latest, settings: d.settings }
   const hashIdx = (d.rows[0] ?? []).indexOf('hash')
   const existing = new Set(d.rows.slice(1).map((r) => String(r[hashIdx] ?? '')))
-  const fresh = rows.filter((r) => !existing.has(String(r[6])))
+  const seenNow = new Set<string>()
+  const fresh = rows.filter((r) => {
+    const h = String(r[6])
+    if (existing.has(h) || seenNow.has(h)) return false
+    seenNow.add(h)
+    return true
+  })
   if (fresh.length) await append(token(), sheetId, '_moneyman', fresh)
   const nd = { ...d, rows: [...d.rows, ...fresh.map((r) => r.slice(0, 12))] }
   saveCache(nd)

@@ -165,3 +165,9 @@ test('last month summary only in the first week', () => {
   assert.equal(s.top?.category, 'סופר ומכולת')
   assert.equal(lastMonthSummary(txs, '2026-04-12'), null)
 })
+
+test('a user rule never turns a bank card bill into spending', () => {
+  const bank = [ '10/03/2026', -2000, 'ישראכרט בע"מ - 1234', '', '', 'בנק', 'b1', '', '2026-03-11', 'bank-upload', '', 'ILS' ]
+  const t = rowsToTxs([H, bank], new Map([[normalizeMerchant('ישראכרט בע"מ - 1234'), 'סופר ומכולת']]))[0]
+  assert.equal(t.category, CARD_PAYMENT)
+})

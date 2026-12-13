@@ -87,7 +87,7 @@ export async function batchGet(token: string, sheetId: string, ranges: string[])
   if (!existing.length) return out
   const q = existing.map((r) => `ranges=${encodeURIComponent(r)}`).join('&')
   const data = await api(token, `${sheetId}/values:batchGet?${q}&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`)
-  data.valueRanges.forEach((vr: any, i: number) => (out[existing[i].split('!')[0]] = vr.values ?? []))
+  existing.forEach((r, i) => (out[r.split('!')[0]] = data.valueRanges?.[i]?.values ?? []))
   return out
 }
 
@@ -105,9 +105,10 @@ export async function append(token: string, sheetId: string, tab: string, rows: 
   })
 }
 
+/** Replaces a tab's content. Writes first and only then clears leftover rows, so a failed call never empties the tab. */
 export async function overwrite(token: string, sheetId: string, tab: string, rows: (string | number)[][]) {
-  await api(token, `${sheetId}/values/${encodeURIComponent(tab)}:clear`, { method: 'POST', body: '{}' })
   await api(token, `${sheetId}/values/${encodeURIComponent(tab + '!A1')}?valueInputOption=RAW`, { method: 'PUT', body: JSON.stringify({ values: rows }) })
+  await api(token, `${sheetId}/values/${encodeURIComponent(`${tab}!A${rows.length + 1}:Z`)}:clear`, { method: 'POST', body: '{}' })
 }
 
 export function parseSheetId(input: string): string | null {

@@ -31,7 +31,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     return m
   }, [txs, prevKey, day])
   const upcoming = useMemo(
-    () => findRecurring(txs, today).filter((r) => r.active && r.next > today && monthKey(r.next) === cur),
+    () => findRecurring(txs, today).filter((r) => r.active && r.next > today && monthKey(r.next) === cur).sort((a, b) => (a.next < b.next ? -1 : 1)),
     [txs, today, cur],
   )
   const upcomingTotal = upcoming.reduce((s, r) => s + r.amount, 0)

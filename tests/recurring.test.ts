@@ -1,7 +1,7 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rowsToTxs } from '../src/lib/model.ts'
+import { daySpread, rowsToTxs } from '../src/lib/model.ts'
 import { findInstallments, findRecurring } from '../src/lib/recurring.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
@@ -39,4 +39,32 @@ test('installments: latest state, remaining amount and end month', () => {
   assert.equal(p[0].paid, 7)
   assert.equal(p[0].remaining, 300)
   assert.equal(p[0].endMonth, '2026-05')
+})
+
+test('one odd month long ago does not hide a subscription', () => {
+  const txs = rowsToTxs([
+    H,
+    r('03/06/2026', -54.9, 'NETFLIX'), r('20/06/2026', -54.9, 'NETFLIX'),
+    r('03/07/2026', -54.9, 'NETFLIX'), r('03/08/2026', -54.9, 'NETFLIX'), r('03/09/2026', -54.9, 'NETFLIX'),
+    r('30/09/2026', -30, 'GYM'), r('31/10/2026', -30, 'GYM'), r('30/11/2026', -30, 'GYM'),
+  ], new Map())
+  const rec = findRecurring(txs, '2026-09-10').map((x) => x.name)
+  assert.ok(rec.includes('NETFLIX'))
+  assert.ok(findRecurring(txs, '2026-12-05').some((x) => x.name === 'GYM'))
+})
+
+test('installment with a rounding remainder in the first payment finishes cleanly', () => {
+  const txs = rowsToTxs([
+    H,
+    r('01/01/2026', -100.9, 'טלוויזיה', 'תשלום 1 מתוך 3'),
+    r('01/02/2026', -100, 'טלוויזיה', 'תשלום 2 מתוך 3'),
+    r('01/03/2026', -100, 'טלוויזיה', 'תשלום 3 מתוך 3'),
+  ], new Map())
+  assert.deepEqual(findInstallments(txs), [])
+})
+
+test('daySpread treats the month as a circle', () => {
+  assert.equal(daySpread([30, 1]), 2)
+  assert.equal(daySpread([2, 3, 4]), 2)
+  assert.equal(daySpread([1, 15]), 14)
 })

@@ -36,8 +36,17 @@ export function App() {
   const dataRef = useRef(data)
   dataRef.current = data
 
+  // Filters passed by go() (e.g. tapping a category) apply once; plain tab taps show everything.
+  const viaGo = useRef(false)
   useEffect(() => {
-    const on = () => setRoute(routeFromHash())
+    const on = () => {
+      if (!viaGo.current) {
+        setTxQuery('')
+        setTxMonth('')
+      }
+      viaGo.current = false
+      setRoute(routeFromHash())
+    }
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)
   }, [])
@@ -73,7 +82,11 @@ export function App() {
   // Refresh when the app comes back to the foreground and the data is more than 5 minutes old.
   useEffect(() => {
     const on = () => {
-      if (document.visibilityState !== 'visible' || !sheetId || !storedToken() || busyRef.current) return
+      if (document.visibilityState !== 'visible' || !sheetId || busyRef.current) return
+      if (!storedToken()) {
+        setNeedAuth(true)
+        return
+      }
       const age = Date.now() - (dataRef.current?.loadedAt ?? 0)
       if (age > 5 * 60_000) refreshRef.current()
     }
@@ -107,7 +120,9 @@ export function App() {
   const go = (r: Route, query = '', month = '') => {
     setTxQuery(query)
     setTxMonth(month)
-    location.hash = r === 'home' ? '#/' : `#/${r}`
+    const target = r === 'home' ? '#/' : `#/${r}`
+    viaGo.current = location.hash !== target
+    location.hash = target
   }
 
   if (!sheetId) {

@@ -1,5 +1,5 @@
 // Detects recurring charges (subscriptions, insurance, phone bills) and installment plans.
-import { addMonths, daysBetween, displayName, isSpending, monthKey, type Tx } from './model.ts'
+import { addMonths, daySpread, daysBetween, displayName, isSpending, monthKey, singleChargeRun, type Tx } from './model.ts'
 
 export type Recurring = {
   merchant: string
@@ -53,23 +53,16 @@ export function findRecurring(txs: Tx[], today: string): Recurring[] {
   }
   const out: Recurring[] = []
   for (const [merchant, list] of by) {
-    const perMonth = new Map<string, Tx[]>()
-    for (const t of list) perMonth.set(monthKey(t.date), [...(perMonth.get(monthKey(t.date)) ?? []), t])
-    if ([...perMonth.values()].some((l) => l.length > 1)) continue
-    const months = [...perMonth.keys()].sort()
-    const lastMonth = months[months.length - 1]
-    const run = [lastMonth]
-    while (perMonth.has(addMonths(run[0], -1))) run.unshift(addMonths(run[0], -1))
-    if (run.length < 2) continue
-    const charges = run.map((m) => perMonth.get(m)![0])
+    const charges = singleChargeRun(list)
+    if (charges.length < 2) continue
     const amounts = charges.map((t) => -t.amount)
     const lo = Math.min(...amounts)
     const hi = Math.max(...amounts)
     const spread = (hi - lo) / lo
     if (spread > 0.15) continue
-    if (run.length < 3 && spread > 0.02) continue
+    if (charges.length < 3 && spread > 0.02) continue
     const days = charges.map((t) => Number(t.date.slice(8, 10)))
-    if (Math.max(...days) - Math.min(...days) > 6) continue
+    if (daySpread(days) > 6) continue
     // Tiny one-off amounts that happen to repeat (a coffee once a month) are not bills.
     if (hi < 5) continue
     const last = charges[charges.length - 1]
@@ -81,7 +74,7 @@ export function findRecurring(txs: Tx[], today: string): Recurring[] {
       amount: -last.amount,
       previous: charges.length > 1 ? -charges[charges.length - 2].amount : null,
       day,
-      months: run.length,
+      months: charges.length,
       last: last.date,
       next: nextDate(last.date, day),
       active: daysBetween(last.date, today) <= 40,
@@ -99,7 +92,8 @@ export function findInstallments(txs: Tx[]): Installment[] {
     if (!m || t.amount >= 0) continue
     const paid = Number(m[1])
     const total = Number(m[2])
-    const key = `${t.merchant}|${total}|${Math.round(-t.amount)}`
+    // Plan identity: merchant + number of payments (the first payment often has a rounding remainder).
+    const key = `${t.merchant}|${total}`
     const cur = latest.get(key)
     if (!cur || paid > cur.paid) latest.set(key, { t, paid, total })
   }
