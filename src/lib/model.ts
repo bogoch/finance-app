@@ -205,6 +205,17 @@ export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: s
 
 const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
 
+const INSTALLMENT = /תשלום\s*\d+\s*מתוך\s*\d+/
+
+/** Shorter merchant name for display: drops order codes like "AMAZON MKTPL*510Y64RB2" -> "AMAZON MKTPL". */
+export function displayName(desc: string): string {
+  let s = desc.trim()
+  const star = s.indexOf('*')
+  if (star >= 3) s = s.slice(0, star)
+  s = s.split(/\s+/).filter((w) => !(w.length >= 5 && /\d/.test(w) && /[A-Za-z]/.test(w))).join(' ')
+  return s.trim() || desc.trim()
+}
+
 export function findAlerts(txs: Tx[], today: string, threshold: number): Alert[] {
   const alerts: Alert[] = []
   const recent = txs.filter((t) => daysBetween(t.date, today) <= 45 && t.amount < 0 && isSpending(t))
@@ -218,35 +229,47 @@ export function findAlerts(txs: Tx[], today: string, threshold: number): Alert[]
   for (const [k, list] of seen) {
     if (list.length > 1) {
       const t = list[0]
-      alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${t.description} באותו יום` })
+      alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${displayName(t.description)} באותו יום` })
     }
   }
 
   // Large charge.
   for (const t of recent) {
     if (-t.amount >= threshold && daysBetween(t.date, today) <= 30) {
-      alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${t.description}` })
+      alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${displayName(t.description)}` })
     }
   }
 
-  // Subscription price went up: one charge a month, latest higher than the month before.
+  // Subscription price went up. Only for real subscriptions: the merchant charged exactly once a
+  // month, on about the same day, for at least 2 months in a row at a stable price (within 3%),
+  // and the latest charge is at least 5% and ₪3 higher. Shops where you buy different things
+  // (a vending machine, a supermarket) never qualify, and neither do installments or small
+  // currency-rate wobbles on foreign subscriptions.
   const byMerchant = new Map<string, Tx[]>()
-  for (const t of txs.filter((t) => t.amount < 0 && isSpending(t))) {
+  for (const t of txs.filter((t) => t.amount < 0 && isSpending(t) && !INSTALLMENT.test(t.memo))) {
     byMerchant.set(t.merchant, [...(byMerchant.get(t.merchant) ?? []), t])
   }
   for (const [merchant, list] of byMerchant) {
     const perMonth = new Map<string, Tx[]>()
     for (const t of list) perMonth.set(monthKey(t.date), [...(perMonth.get(monthKey(t.date)) ?? []), t])
+    if ([...perMonth.values()].some((l) => l.length > 1)) continue
     const months = [...perMonth.keys()].sort()
-    if (months.length < 2 || [...perMonth.values()].some((l) => l.length > 1)) continue
     const last = months[months.length - 1]
-    const prev = months[months.length - 2]
-    if (addMonths(prev, 1) !== last) continue
-    const a = perMonth.get(prev)![0]
+    // Run of consecutive months ending at the latest one.
+    const run = [last]
+    while (perMonth.has(addMonths(run[0], -1))) run.unshift(addMonths(run[0], -1))
+    if (run.length < 3) continue
     const b = perMonth.get(last)![0]
     if (daysBetween(b.date, today) > 45) continue
-    if (-b.amount > -a.amount * 1.01 && -b.amount - -a.amount >= 1) {
-      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, text: `${b.description} התייקר: ₪${fmt(-a.amount)} ← ₪${fmt(-b.amount)}` })
+    const before = run.slice(0, -1).map((m) => perMonth.get(m)![0])
+    const prices = before.map((t) => -t.amount)
+    const lo = Math.min(...prices), hi = Math.max(...prices)
+    if ((hi - lo) / lo > 0.03) continue
+    const days = [...before, b].map((t) => Number(t.date.slice(8, 10)))
+    if (Math.max(...days) - Math.min(...days) > 6) continue
+    const prev = before[before.length - 1]
+    if (-b.amount >= hi * 1.05 && -b.amount - hi >= 3) {
+      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, text: `המנוי ב-${displayName(b.description)} התייקר: ₪${fmt(-prev.amount)} ← ₪${fmt(-b.amount)}` })
     }
   }
   return alerts.sort((x, y) => (x.date < y.date ? 1 : -1))

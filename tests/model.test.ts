@@ -1,11 +1,12 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, byCategory, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
+import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, byCategory, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
 const row = (date: string, amount: number, desc: string, cat = '', hash = `${date}${desc}${amount}`) => [date, amount, desc, '', cat, '1111', hash, '', '2026-01-01', 'moneyman', '', 'ILS']
+const rowM = (date: string, amount: number, desc: string, memo: string, hash: string) => [date, amount, desc, memo, '', '1111', hash, '', '2026-01-01', 'moneyman', '', 'ILS']
 
 test('normalizeMerchant strips reference codes', () => {
   assert.equal(normalizeMerchant('AMAZON MKTPL*510Y64RB2'), 'amazon mktpl')
@@ -33,14 +34,44 @@ test('monthToDate compares to the same day last month and counts refunds', () =>
 test('alerts: duplicate, large and price increase', () => {
   const rows = [
     H,
+    row('01/01/2026', -74.9, 'GOOGLE ONE', '', 'g0'),
     row('01/02/2026', -74.9, 'GOOGLE ONE', '', 'g1'),
-    row('01/03/2026', -89.9, 'GOOGLE ONE', '', 'g2'),
+    row('02/03/2026', -89.9, 'GOOGLE ONE', '', 'g2'),
     row('05/03/2026', -40, 'קפה', '', 'c1'),
     row('05/03/2026', -40, 'קפה', '', 'c2'),
     row('06/03/2026', -700, 'אופטיקה', '', 'o1'),
   ]
   const kinds = findAlerts(rowsToTxs(rows, new Map()), '2026-03-10', 500).map((a) => a.kind).sort()
   assert.deepEqual(kinds, ['duplicate', 'large', 'price'])
+})
+
+test('price alert ignores shops with varying purchases, FX wobble, installments and short history', () => {
+  const rows = [
+    H,
+    // vending machine: one purchase a month but different amounts
+    row('19/01/2026', -5.5, 'מכונת חטיפים', '', 'v0'),
+    row('20/02/2026', -7.5, 'מכונת חטיפים', '', 'v1'),
+    row('06/03/2026', -12, 'מכונת חטיפים', '', 'v2'),
+    // foreign subscription, small currency changes
+    row('14/01/2026', -62.68, 'CLAUDE SUB', '', 'a0'),
+    row('14/02/2026', -63.4, 'CLAUDE SUB', '', 'a1'),
+    row('14/03/2026', -64.62, 'CLAUDE SUB', '', 'a2'),
+    // installments
+    rowM('11/01/2026', -100, 'ביטוח', 'תשלום 1  מתוך 10', 'i0'),
+    rowM('11/02/2026', -100, 'ביטוח', 'תשלום 2  מתוך 10', 'i1'),
+    rowM('11/03/2026', -150, 'ביטוח', 'תשלום 3  מתוך 10', 'i2'),
+    // only two months: not enough to call it a subscription
+    row('03/02/2026', -30, 'חדר כושר', '', 'k0'),
+    row('03/03/2026', -40, 'חדר כושר', '', 'k1'),
+  ]
+  const alerts = findAlerts(rowsToTxs(rows, new Map()), '2026-03-15', 500).filter((a) => a.kind === 'price')
+  assert.deepEqual(alerts, [])
+})
+
+test('displayName drops order codes', () => {
+  assert.equal(displayName('AMAZON MKTPL*510Y64RB2'), 'AMAZON MKTPL')
+  assert.equal(displayName('GOOGLE G1AI101M'), 'GOOGLE')
+  assert.equal(displayName('שומרה ביטוח חובה'), 'שומרה ביטוח חובה')
 })
 
 test('bank sheet: header detection, card payments and income excluded from spending', () => {

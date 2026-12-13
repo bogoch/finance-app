@@ -68,15 +68,15 @@ export function Transactions({ ctx, txs, initialCategory }: { ctx: Ctx; txs: Tx[
         </label>
         <div class="filter-row">
           <select aria-label="חודש" value={month} onChange={(e) => setMonth((e.target as HTMLSelectElement).value)}>
-            <option value="">כל החודשים</option>
-            {months.map((m) => <option value={m}>{monthName(m, true)}</option>)}
+            <option value="">כל חודש</option>
+            {months.map((m) => <option value={m}>{monthName(m)} {m.slice(2, 4)}</option>)}
           </select>
           <select aria-label="קטגוריה" value={cat} onChange={(e) => setCat((e.target as HTMLSelectElement).value)}>
-            <option value="">כל הקטגוריות</option>
+            <option value="">כל קטגוריה</option>
             {[...cats, ...NON_SPENDING].map((c) => <option value={c}>{c}</option>)}
           </select>
           <select aria-label="כרטיס" value={account} onChange={(e) => setAccount((e.target as HTMLSelectElement).value)}>
-            <option value="">כל הכרטיסים</option>
+            <option value="">כל כרטיס</option>
             {accounts.map((a) => <option value={a}>{a === 'בנק' ? 'בנק' : `כרטיס ${a}`}</option>)}
           </select>
         </div>

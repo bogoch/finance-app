@@ -38,7 +38,8 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         <p class="hero-amount"><Money value={mtd.now} /></p>
         {mtd.change !== null ? (
           <p class={`delta ${mtd.change > 0 ? 'up' : 'down'}`}>
-            <bdi dir="ltr">{Math.abs(Math.round(mtd.change * 100))}%</bdi> {mtd.change > 0 ? 'יותר' : 'פחות'} מאשר באותו זמן בחודש שעבר · <Money value={mtd.before} />
+            <bdi dir="ltr">{Math.abs(Math.round(mtd.change * 100))}%</bdi> {mtd.change > 0 ? 'יותר' : 'פחות'} מבאותו זמן בחודש שעבר
+            <span class="delta-sub">בחודש שעבר עד אותו יום: <Money value={mtd.before} /></span>
           </p>
         ) : (
           <p class="delta muted">אין נתונים להשוואה מהחודש שעבר</p>
