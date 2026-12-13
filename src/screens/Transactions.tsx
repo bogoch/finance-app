@@ -32,6 +32,7 @@ export function Transactions({ ctx, txs, initialCategory }: { ctx: Ctx; txs: Tx[
   const [cat, setCat] = useState(initialCategory)
   const [account, setAccount] = useState('')
   const [open, setOpen] = useState<Tx | null>(null)
+  const [limit, setLimit] = useState(120)
   const cats = ctx.data.settings.categories
 
   const months = useMemo(() => [...new Set(txs.map((t) => monthKey(t.date)))].sort().reverse(), [txs])
@@ -43,19 +44,24 @@ export function Transactions({ ctx, txs, initialCategory }: { ctx: Ctx; txs: Tx[
         (!month || monthKey(t.date) === month) &&
         (!cat || t.category === cat) &&
         (!account || t.account === account) &&
-        (!s || t.description.toLowerCase().includes(s) || t.memo.toLowerCase().includes(s)),
+        (!s ||
+          t.description.toLowerCase().includes(s) ||
+          t.merchant.includes(s) ||
+          t.memo.toLowerCase().includes(s) ||
+          t.category.includes(s) ||
+          String(Math.abs(t.amount)).startsWith(s)),
     )
   }, [txs, q, month, cat, account])
 
   const groups = useMemo(() => {
     const g: [string, Tx[]][] = []
-    for (const t of list) {
+    for (const t of list.slice(0, limit)) {
       const last = g[g.length - 1]
       if (last && last[0] === t.date) last[1].push(t)
       else g.push([t.date, [t]])
     }
     return g
-  }, [list])
+  }, [list, limit])
 
   const total = list.filter((t) => !NON_SPENDING.has(t.category)).reduce((s, t) => s - t.amount, 0)
 
@@ -64,7 +70,7 @@ export function Transactions({ ctx, txs, initialCategory }: { ctx: Ctx; txs: Tx[
       <div class="filters">
         <label class="search">
           <Icon name="search" size={18} />
-          <input type="search" placeholder="חיפוש בית עסק" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+          <input type="search" placeholder="חיפוש: בית עסק, קטגוריה או סכום" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
         </label>
         <div class="filter-row">
           <select aria-label="חודש" value={month} onChange={(e) => setMonth((e.target as HTMLSelectElement).value)}>
@@ -86,43 +92,86 @@ export function Transactions({ ctx, txs, initialCategory }: { ctx: Ctx; txs: Tx[
       {groups.length === 0 && <p class="muted center">לא נמצאו עסקאות.</p>}
       {groups.map(([date, items]) => (
         <section class="day-group">
-          <h3>{dayLabel(date, today)}</h3>
+          <h3>
+            <span>{dayLabel(date, today)}</span>
+            <DayTotal items={items} />
+          </h3>
           <ul class="tx-list card">
             {items.map((t) => <TxRow tx={t} cats={cats} onClick={() => setOpen(t)} />)}
           </ul>
         </section>
       ))}
 
-      <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.description ?? ''}>
-        {open && (
-          <div class="stack">
-            <p class="sheet-amount"><Money value={open.amount} signed={open.amount > 0} /></p>
-            <dl class="details">
-              <dt>תאריך</dt><dd>{dayLabel(open.date, today)}</dd>
-              <dt>חשבון</dt><dd>{open.account === 'בנק' ? 'בנק' : `כרטיס ${open.account}`}</dd>
-              {open.memo && <><dt>הערה</dt><dd>{open.memo}</dd></>}
-              {open.cardCategory && <><dt>קטגוריה של חברת האשראי</dt><dd>{open.cardCategory}</dd></>}
-            </dl>
-            <h3>קטגוריה</h3>
-            <p class="muted small">הבחירה תחול על כל העסקאות ב"{open.merchant}", גם בעתיד.</p>
-            <div class="chips">
-              {[...cats, ...NON_SPENDING].map((c) => (
-                <button
-                  class={`chip ${open.category === c ? 'selected' : ''}`}
-                  onClick={() =>
-                    ctx.run(async () => {
-                      ctx.setData(await saveRule(ctx.sheetId, ctx.data, open.merchant, c))
-                      setOpen(null)
-                    })
-                  }
-                >
-                  {c}
-                </button>
-              ))}
+      {list.length > limit && (
+        <button class="btn ghost more" onClick={() => setLimit(limit + 200)}>הצג עוד {Math.min(200, list.length - limit)} עסקאות</button>
+      )}
+      <TxSheet tx={open} txs={txs} ctx={ctx} onClose={() => setOpen(null)} onShowAll={(name) => { setQ(name); setMonth(''); setCat(''); setAccount(''); setOpen(null) }} />
+    </div>
+  )
+}
+
+function DayTotal({ items }: { items: Tx[] }) {
+  const out = items.filter((t) => !NON_SPENDING.has(t.category)).reduce((s, t) => s - t.amount, 0)
+  if (Math.abs(out) < 0.01) return null
+  return <span class="day-total"><Money value={Math.round(out)} /></span>
+}
+
+/** Transaction details + merchant history + category picker. Shared by the list and the home screen. */
+export function TxSheet({ tx, txs, ctx, onClose, onShowAll }: { tx: Tx | null; txs: Tx[]; ctx: Ctx; onClose: () => void; onShowAll?: (name: string) => void }) {
+  const today = todayIso()
+  const cats = ctx.data.settings.categories
+  const same = useMemo(() => (tx ? txs.filter((t) => t.merchant === tx.merchant) : []), [tx, txs])
+  if (!tx) return null
+  const name = displayName(tx.description)
+  const spent = same.filter((t) => t.amount < 0).reduce((s, t) => s - t.amount, 0)
+  const thisMonth = same.filter((t) => monthKey(t.date) === monthKey(today) && t.amount < 0).reduce((s, t) => s - t.amount, 0)
+  return (
+    <Sheet open onClose={onClose} title={tx.description}>
+      <div class="stack">
+        <p class="sheet-amount"><Money value={tx.amount} signed={tx.amount > 0} /></p>
+        <dl class="details">
+          <dt>תאריך</dt><dd>{dayLabel(tx.date, today)}</dd>
+          <dt>חשבון</dt><dd>{tx.account === 'בנק' ? 'בנק' : `כרטיס ${tx.account}`}</dd>
+          {tx.memo && <><dt>הערה</dt><dd>{tx.memo}</dd></>}
+          {tx.cardCategory && <><dt>קטגוריה של חברת האשראי</dt><dd>{tx.cardCategory}</dd></>}
+        </dl>
+
+        {same.length > 1 && (
+          <div class="merchant-box">
+            <h3>ב-<bdi>{name}</bdi></h3>
+            <div class="stats">
+              <span><b>{same.length}</b> עסקאות</span>
+              <span><b><Money value={Math.round(spent)} /></b> בסך הכל</span>
+              <span><b><Money value={Math.round(spent / same.length)} /></b> בממוצע</span>
+              {thisMonth > 0 && <span><b><Money value={Math.round(thisMonth)} /></b> החודש</span>}
             </div>
+            <ul class="hist">
+              {same.slice(0, 5).map((t) => (
+                <li class={t.id === tx.id ? 'current' : ''}><span>{dayLabel(t.date, today)}</span><Money value={t.amount} signed={t.amount > 0} /></li>
+              ))}
+            </ul>
+            {onShowAll && same.length > 5 && <button class="btn link" onClick={() => onShowAll(name)}>כל {same.length} העסקאות</button>}
           </div>
         )}
-      </Sheet>
-    </div>
+
+        <h3>קטגוריה</h3>
+        <p class="muted small">הבחירה תחול על כל העסקאות של <b><bdi>{name}</bdi></b>, גם בעתיד.</p>
+        <div class="chips">
+          {[...cats, ...NON_SPENDING].map((c) => (
+            <button
+              class={`chip ${tx.category === c ? 'selected' : ''}`}
+              onClick={() =>
+                ctx.run(async () => {
+                  ctx.setData(await saveRule(ctx.sheetId, ctx.data, tx.merchant, c))
+                  onClose()
+                })
+              }
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      </div>
+    </Sheet>
   )
 }

@@ -1,11 +1,11 @@
-import { useMemo } from 'preact/hooks'
+import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
 import { addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, monthKey, monthToDate, type Tx } from '../lib/model.ts'
 import { findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
 import { Card, Icon, Money, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
-import { TxRow } from './Transactions.tsx'
+import { TxRow, TxSheet } from './Transactions.tsx'
 
 export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const today = todayIso()
@@ -35,6 +35,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     [txs, today, cur],
   )
   const upcomingTotal = upcoming.reduce((s, r) => s + r.amount, 0)
+  const [open, setOpen] = useState<Tx | null>(null)
   const updated = since(lastRun)
   const max = Math.max(...cats.map((c) => c.total), 1)
   const budget = settings.budget
@@ -114,10 +115,12 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
 
         <Card title="עסקאות אחרונות" class="area-recent" action={<a class="pill" href="#/tx">הכל</a>}>
           <ul class="tx-list">
-            {txs.slice(0, 5).map((t) => <TxRow tx={t} cats={settings.categories} />)}
+            {txs.slice(0, 5).map((t) => <TxRow tx={t} cats={settings.categories} onClick={() => setOpen(t)} />)}
           </ul>
         </Card>
       </div>
+
+      <TxSheet tx={open} txs={txs} ctx={ctx} onClose={() => setOpen(null)} />
 
       <p class={`updated ${updated.stale ? 'stale' : ''}`}>
         {updated.stale && <Icon name="alert" size={16} />} עודכן לאחרונה: {updated.text}

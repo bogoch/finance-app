@@ -272,3 +272,13 @@ button.tx-row:active { background: var(--surface-2); }
   .home-grid .area-cats { grid-area: cats; }
   .home-grid .area-recent { grid-area: recent; }
 }
+
+/* Transactions: day totals, merchant box */
+.day-group h3 { display: flex; justify-content: space-between; align-items: baseline; }
+.day-total { font-weight: 600; color: var(--text-2); font-size: 0.85rem; }
+.more { align-self: center; }
+.merchant-box { background: var(--surface-2); border-radius: 14px; padding: 12px 14px; }
+.merchant-box h3 { font-size: 0.95rem; margin: 0 0 8px; }
+.stats { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.85rem; color: var(--text-2); margin-block-end: 6px; }
+.stats b { color: var(--text); font-weight: 650; }
+.hist li.current { font-weight: 650; }
