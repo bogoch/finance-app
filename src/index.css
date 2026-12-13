@@ -326,3 +326,8 @@ body.hide-money .money { filter: blur(7px); user-select: none; }
 body.hide-money .pace-chart .axis-label, body.hide-money .chart .bar-label, body.hide-money .chart .tick { filter: blur(4px); }
 body.hide-money .alert-item span, body.hide-money .insights li > span:last-child, body.hide-money .up-chip { filter: blur(6px); }
 body.hide-money .cat-delta, body.hide-money .badge, body.hide-money .day-total { filter: blur(5px); }
+
+/* Keyboard focus */
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 8px; }
+button:focus:not(:focus-visible), a:focus:not(:focus-visible) { outline: none; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
