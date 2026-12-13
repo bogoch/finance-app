@@ -9,7 +9,14 @@ export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
   const [sel, setSel] = useState(current)
   const [hover, setHover] = useState<string | null>(null)
   const flow = useMemo(() => monthlyFlow(txs, current, 6).filter((f) => f.hasBank), [txs, current])
-  const max = Math.max(...months.map((m) => m.total), 1)
+  const [focus, setFocus] = useState('')
+  const value = (m: (typeof months)[number]) => (focus ? (m.categories.find((c) => c.category === focus)?.total ?? 0) : m.total)
+  const catOptions = useMemo(() => {
+    const tot = new Map<string, number>()
+    for (const m of months) for (const c of m.categories) tot.set(c.category, (tot.get(c.category) ?? 0) + c.total)
+    return [...tot].sort((a, b) => b[1] - a[1]).map(([c]) => c)
+  }, [months])
+  const max = Math.max(...months.map(value), 1)
   const selected = months.find((m) => m.month === sel) ?? months[months.length - 1]
 
   // Average of the 3 months before the selected one, per category.
@@ -30,7 +37,15 @@ export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
 
   return (
     <div class="stack">
-      <Card title="הוצאות בחצי השנה האחרונה">
+      <Card
+        title={focus ? `${focus} בחצי השנה האחרונה` : 'הוצאות בחצי השנה האחרונה'}
+        action={
+          <select class="mini-select" aria-label="קטגוריה לגרף" value={focus} onChange={(e) => setFocus((e.target as HTMLSelectElement).value)}>
+            <option value="">הכל</option>
+            {catOptions.map((c) => <option value={c}>{c}</option>)}
+          </select>
+        }
+      >
         <svg class="chart" direction="ltr" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="גרף עמודות של סך ההוצאות בכל חודש">
           {ticks.map((t) => (
             <g>
@@ -40,7 +55,8 @@ export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
           ))}
           {months.map((m, i) => {
             const x = PW - (i + 0.5) * slot
-            const h = Math.max(scale(m.total), m.total > 0 ? 2 : 0)
+            const v = value(m)
+            const h = Math.max(scale(v), v > 0 ? 2 : 0)
             const y = H - padBottom - h
             const isSel = m.month === selected.month
             return (
@@ -48,7 +64,7 @@ export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
                 <rect class="hit" x={x - slot / 2} y={0} width={slot} height={H} />
                 <path class={`bar-mark ${isSel ? 'sel' : ''}`} d={roundedTop(x - barW / 2, y, barW, h, 4)} />
                 {(isSel || hover === m.month) && (
-                  <text class="bar-label" x={x} y={y - 8} text-anchor="middle">₪{Math.round(m.total).toLocaleString('he-IL')}</text>
+                  <text class="bar-label" x={x} y={y - 8} text-anchor="middle">₪{Math.round(v).toLocaleString('he-IL')}</text>
                 )}
                 <text class={`axis-label ${isSel ? 'sel' : ''}`} x={x} y={H - 8} text-anchor="middle">{monthName(m.month)}</text>
               </g>
@@ -97,7 +113,7 @@ function roundedTop(x: number, y: number, w: number, h: number, r: number) {
 }
 
 function niceTicks(max: number): number[] {
-  const step = [500, 1000, 2000, 2500, 5000, 10000, 20000].find((s) => max / s <= 4) ?? 50000
+  const step = [50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000].find((s) => max / s <= 4) ?? 50000
   const out: number[] = []
   for (let v = step; v < max; v += step) out.push(v)
   return out

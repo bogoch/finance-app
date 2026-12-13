@@ -335,3 +335,4 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible) { outline: none; }
 .wrap { border-inline-start: 4px solid var(--brand); }
 .wrap-total { font-size: 1.1rem; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-block-end: 4px; }
 .wrap-total .badge { margin: 0; }
+.mini-select { min-block-size: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); padding: 0 8px; font-size: 0.85rem; max-inline-size: 150px; }

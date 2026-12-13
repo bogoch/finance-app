@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { readSheet } from 'read-excel-file/browser'
 import type { Ctx } from '../App.tsx'
-import { OTHER, type Settings, type Tx } from '../lib/model.ts'
+import { OTHER, displayName, type Settings, type Tx } from '../lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
 import { Card, Icon, Money, catColor, todayIso } from '../ui.tsx'
@@ -20,6 +20,8 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       setTimeout(() => setMsg(null), 1500)
     })
 
+  const names = new Map<string, string>()
+  for (const t of txs) if (!names.has(t.merchant)) names.set(t.merchant, displayName(t.description))
   const used = new Map<string, number>()
   for (const t of txs) used.set(t.category, (used.get(t.category) ?? 0) + 1)
 
@@ -117,8 +119,11 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         <ul class="cat-list">
           {ctx.data.rules.map(([m, c]) => (
             <li>
-              <span><bdi>{m}</bdi> ← {c}</span>
-              <button class="btn small ghost danger" onClick={() => ctx.run(async () => ctx.setData(await deleteRule(ctx.sheetId, ctx.data, m)))}>מחיקה</button>
+              <span class="cat-label">
+                <i class="dot" style={{ background: catColor(c, s.categories) }} />
+                <span><bdi>{names.get(m) ?? m}</bdi> <span class="muted small">· {c}</span></span>
+              </span>
+              <button class="icon-btn small danger" aria-label={`מחיקת הכלל של ${names.get(m) ?? m}`} onClick={() => ctx.run(async () => ctx.setData(await deleteRule(ctx.sheetId, ctx.data, m)))}><Icon name="trash" size={18} /></button>
             </li>
           ))}
         </ul>
