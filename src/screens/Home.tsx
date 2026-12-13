@@ -64,10 +64,12 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
             <bdi dir="ltr">{Math.abs(Math.round(mtd.change * 100))}%</bdi> {mtd.change > 0 ? 'יותר' : 'פחות'} מבאותו זמן בחודש שעבר
             <span class="delta-sub">בחודש שעבר עד אותו יום: <Money value={mtd.before} /></span>
           </p>
+        ) : pace.prev.some((v) => v > 0) ? (
+          <p class="delta muted">בחודש שעבר עד אותו יום עוד לא היו הוצאות</p>
         ) : (
           <p class="delta muted">אין נתונים להשוואה מהחודש שעבר</p>
         )}
-        {projected !== null && (
+        {projected !== null && projected > 0 && (
           <p class="forecast">
             צפי לסוף {monthName(cur)}: <b><Money value={Math.round(projected)} /></b>
             {budget ? (projected > budget ? <span class="badge up">מעל התקציב</span> : <span class="badge down">בתוך התקציב</span>) : null}
@@ -85,7 +87,12 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       </section>
 
       <div class="grid-2 home-grid">
-        <Card title="קצב ההוצאות" class="area-pace">
+        {txs.length === 0 && (
+          <Card title="עוד אין נתונים" class="area-pace">
+            <p class="muted">הגיליון עדיין ריק. הסריקה האוטומטית רצה פעמיים ביום וממלאת אותו בעסקאות מהכרטיסים. אפשר גם להעלות קובץ מהבנק בהגדרות.</p>
+          </Card>
+        )}
+        {txs.length > 0 && <Card title="קצב ההוצאות" class="area-pace">
           <PaceChart now={pace.now} prev={pace.prev} days={Math.max(days, pace.prev.length)} budget={budget} />
           {upcoming.length > 0 && (
             <p class="muted small upcoming-note">
@@ -94,7 +101,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
               <a href="#/recurring">לכל הקבועים</a>
             </p>
           )}
-        </Card>
+        </Card>}
 
         <Card title="לפי קטגוריה" class="area-cats">
           {cats.length === 0 && <p class="muted">אין עדיין הוצאות החודש.</p>}
@@ -125,6 +132,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         )}
 
         <Card title="עסקאות אחרונות" class="area-recent" action={<a class="pill" href="#/tx">הכל</a>}>
+          {txs.length === 0 && <p class="muted">אין עסקאות עדיין.</p>}
           <ul class="tx-list">
             {txs.filter((t) => t.category !== CARD_PAYMENT).slice(0, 5).map((t) => <TxRow tx={t} cats={settings.categories} onClick={() => setOpen(t)} />)}
           </ul>
