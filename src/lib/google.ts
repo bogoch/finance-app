@@ -11,6 +11,8 @@ declare global {
   }
 }
 
+export class AuthError extends Error {}
+
 let gisLoaded: Promise<void> | null = null
 function loadGis(): Promise<void> {
   if (window.google?.accounts?.oauth2) return Promise.resolve()
@@ -38,32 +40,74 @@ export function storedToken(): string | null {
   return null
 }
 
-/** Opens Google's sign-in popup. Must be called from a click. */
-export async function signIn(): Promise<string> {
-  await loadGis()
-  return new Promise((resolve, reject) => {
-    const client = window.google.accounts.oauth2.initTokenClient({
-      client_id: CLIENT_ID,
-      scope: SCOPE,
-      callback: (resp: any) => {
-        if (resp.error) return reject(new Error('ההתחברות בוטלה או נכשלה.'))
-        const t: Token = { access_token: resp.access_token, expires_at: Date.now() + Number(resp.expires_in) * 1000 }
-        localStorage.setItem(TOKEN_KEY, JSON.stringify(t))
-        resolve(t.access_token)
-      },
-      error_callback: () => reject(new Error('חלון ההתחברות נסגר.')),
+const HINT_KEY = 'fa.hint'
+const SCOPES = `${SCOPE} email`
+
+/** Minutes left on the stored token (0 when missing or expired). */
+export function tokenMinutesLeft(): number {
+  try {
+    const t: Token = JSON.parse(localStorage.getItem(TOKEN_KEY) ?? 'null')
+    if (t) return Math.max(0, (t.expires_at - Date.now()) / 60_000)
+  } catch {
+    /* ignore */
+  }
+  return 0
+}
+
+export const hasHint = () => !!localStorage.getItem(HINT_KEY)
+
+let pending: Promise<string> | null = null
+
+/**
+ * Gets a fresh access token from Google. Must be called from a tap (it opens a popup).
+ * silent: no account picker or consent screen; the popup closes by itself, and it fails
+ * if Google needs the user (then call again without silent).
+ * Google tokens last one hour and browser apps get no refresh token, so the app renews
+ * on the first tap after the token runs out, and on any tap in its last 10 minutes.
+ */
+export function signIn(opts: { silent?: boolean } = {}): Promise<string> {
+  pending ??= (async () => {
+    await loadGis()
+    const hint = localStorage.getItem(HINT_KEY) ?? undefined
+    if (opts.silent && !hint) throw new AuthError('צריך להתחבר.')
+    return new Promise<string>((resolve, reject) => {
+      const client = window.google.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID,
+        scope: SCOPES,
+        include_granted_scopes: true,
+        login_hint: hint,
+        callback: async (resp: any) => {
+          if (resp.error) return reject(new AuthError('ההתחברות בוטלה או נכשלה.'))
+          const t: Token = { access_token: resp.access_token, expires_at: Date.now() + Number(resp.expires_in) * 1000 }
+          localStorage.setItem(TOKEN_KEY, JSON.stringify(t))
+          if (!hint) await saveHint(t.access_token)
+          resolve(t.access_token)
+        },
+        error_callback: () => reject(new AuthError('חלון ההתחברות נסגר.')),
+      })
+      client.requestAccessToken({ prompt: opts.silent ? 'none' : '' })
     })
-    client.requestAccessToken({ prompt: '' })
-  })
+  })().finally(() => (pending = null))
+  return pending
+}
+
+/** Remember which Google account signed in, so renewals skip the account picker. */
+async function saveHint(token: string) {
+  try {
+    const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${token}` } })
+    const email = res.ok ? (await res.json()).email : null
+    if (email) localStorage.setItem(HINT_KEY, email)
+  } catch {
+    /* not critical */
+  }
 }
 
 export function signOut() {
   const t = storedToken()
   localStorage.removeItem(TOKEN_KEY)
+  localStorage.removeItem(HINT_KEY)
   if (t && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(t, () => {})
 }
-
-export class AuthError extends Error {}
 
 async function api(token: string, path: string, init?: RequestInit) {
   const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${path}`, {
