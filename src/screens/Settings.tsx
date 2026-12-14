@@ -5,6 +5,7 @@ import { OTHER, displayName, spend, type Settings, type Tx } from '../lib/model.
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
 import { Card, Icon, Money, catColor, todayIso } from '../ui.tsx'
+import { getGhToken, setGhToken, testToken } from '../lib/github.ts'
 
 export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const s = ctx.data.settings
@@ -41,6 +42,7 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       {msg && <p class="toast" role="status">{msg}</p>}
       <InstallCard />
       <AccountsCard txs={txs} />
+      <GitHubCard />
 
       <div class="grid-2">
         <Card title="תקציב חודשי">
@@ -200,6 +202,64 @@ function InstallCard() {
         ;(window as any).__installPrompt = null
         setCan(false)
       }}><Icon name="download" size={18} /> התקנה</button>
+    </Card>
+  )
+}
+
+// Fine-grained token template: only Actions read/write. Repository must still be picked by hand.
+const NEW_TOKEN_URL =
+  'https://github.com/settings/personal-access-tokens/new?name=finance-app+update+now&description=Lets+the+finance+app+start+the+scrape+workflow&target_name=bogoch&expires_in=366&actions=write'
+
+/** "Update now" needs a GitHub token. It stays only in this browser. */
+function GitHubCard() {
+  const [has, setHas] = useState(!!getGhToken())
+  const [value, setValue] = useState('')
+  const [state, setState] = useState<{ busy?: boolean; msg?: string; err?: boolean }>({})
+
+  const save = async () => {
+    const t = value.trim()
+    setGhToken(t)
+    setState({ busy: true })
+    try {
+      await testToken()
+      setHas(true)
+      setValue('')
+      setState({ msg: 'מחובר. אפשר ללחוץ "עדכן עכשיו" במסך הראשי.' })
+    } catch (e) {
+      setGhToken(null)
+      setState({ msg: (e as Error).message, err: true })
+    }
+  }
+
+  return (
+    <Card title="כפתור עדכן עכשיו">
+      <div id="update-now" />
+      {has ? (
+        <>
+          <p class="muted small">מחובר ל-GitHub. הטוקן שמור רק בדפדפן הזה ויכול רק להפעיל את הסריקה.</p>
+          <div class="action-row">
+            <button class="btn danger" onClick={() => { setGhToken(null); setHas(false); setState({}) }}>הסרת הטוקן</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p class="muted small">כדי שהאפליקציה תוכל להפעיל סריקה, צריך פעם אחת טוקן מוגבל מ-GitHub. הוא נשמר רק בטלפון הזה.</p>
+          <ol class="steps small">
+            <li><a href={NEW_TOKEN_URL} target="_blank" rel="noopener">פתח את דף יצירת הטוקן ב-GitHub</a> (השם וההרשאה כבר ממולאים).</li>
+            <li>ב-Repository access בחר <b>Only select repositories</b> ואז <bdi>Finance-manager</bdi>.</li>
+            <li>ודא שב-Permissions מופיע <bdi>Actions: Read and write</bdi> ושום דבר אחר.</li>
+            <li>לחץ Generate token, העתק, והדבק כאן.</li>
+          </ol>
+          <div class="form-inline">
+            <label class="field">
+              <span>טוקן</span>
+              <input class="token-input" dir="ltr" type="password" autocomplete="off" placeholder="github_pat_..." value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} />
+            </label>
+            <button class="btn primary" disabled={!value.trim() || state.busy} onClick={save}>{state.busy ? 'בודק...' : 'שמירה'}</button>
+          </div>
+        </>
+      )}
+      {state.msg && <p class={`small ${state.err ? 'error' : 'muted'}`} role="status">{state.msg}</p>}
     </Card>
   )
 }
