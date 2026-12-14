@@ -6,6 +6,7 @@ import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
 import { Card, Icon, Money, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
 import { TxRow, TxSheet } from './Transactions.tsx'
+import { UpdateNow } from './UpdateNow.tsx'
 
 export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const today = todayIso()
@@ -161,6 +162,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         {updated.stale && <Icon name="alert" size={16} />} עודכן לאחרונה: {updated.text}
         {updated.stale && ' · ייתכן שהסריקה האוטומטית תקועה'}
       </p>
+      <UpdateNow ctx={ctx} />
     </div>
   )
 }
