@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { signIn, signOut, storedToken, AuthError, parseSheetId } from './lib/google.ts'
+import { signIn, signOut, storedToken, tokenMinutesLeft, hasHint, AuthError, parseSheetId } from './lib/google.ts'
 import { cached, getSheetId, setSheetId, clearAll, load, txsOf, type Data } from './lib/store.ts'
 import { Home } from './screens/Home.tsx'
 import { Transactions } from './screens/Transactions.tsx'
@@ -69,10 +69,40 @@ export function App() {
       if (!id) return
       if (!storedToken()) {
         await signIn()
+        silentFailed.current = false
         setNeedAuth(false)
       }
       setData(await load(id))
     })
+
+  // Google tokens last an hour and a browser app gets no refresh token. Renew on the first tap
+  // after the token ran out (or in its last 10 minutes): a quick popup with no account picker that
+  // closes by itself. If Google needs the user (consent expired, other account), the banner asks.
+  const silentFailed = useRef(false)
+  const [, rerender] = useState(0)
+  useEffect(() => {
+    const on = () => {
+      if (!sheetId || silentFailed.current || !hasHint()) return
+      const left = tokenMinutesLeft()
+      if (left > 10) return
+      const wasExpired = left < 1
+      signIn({ silent: true }).then(
+        () => {
+          setNeedAuth(false)
+          setError(null)
+          if (wasExpired) refreshRef.current()
+        },
+        () => {
+          silentFailed.current = true
+          setNeedAuth(true)
+          rerender((n) => n + 1)
+        },
+      )
+    }
+    document.addEventListener('click', on, true)
+    return () => document.removeEventListener('click', on, true)
+  }, [sheetId])
+  const canRenewSilently = () => !silentFailed.current && hasHint()
 
   // Load fresh data on open when we already have a valid token.
   useEffect(() => {
@@ -175,8 +205,8 @@ export function App() {
       {!online && <div class="banner">אין חיבור לאינטרנט. מוצגים הנתונים מהפעם הקודמת.</div>}
       {online && (error || needAuth) && (
         <div class="banner">
-          <span>{error ?? 'ההתחברות פגה. הנתונים המוצגים מהפעם הקודמת.'}</span>
-          {needAuth && <button class="btn small" onClick={() => refresh()}>התחבר</button>}
+          <span>{error ?? (canRenewSilently() ? 'מציג נתונים מהפעם הקודמת. נגיעה במסך תרענן.' : 'ההתחברות פגה. הנתונים המוצגים מהפעם הקודמת.')}</span>
+          {needAuth && <button class="btn small" onClick={() => { if (!canRenewSilently()) refresh() }}>{canRenewSilently() ? 'רענן' : 'התחבר'}</button>}
         </div>
       )}
       <main class="content">
