@@ -26,7 +26,7 @@ const PATHS: Record<string, string> = {
 
 export function Icon({ name, size = 22 }: { name: string; size?: number }) {
   return (
-    <svg class={`icon icon-${name}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg class={`icon icon-${name}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d={PATHS[name]} />
     </svg>
   )
@@ -35,7 +35,7 @@ export function Icon({ name, size = 22 }: { name: string; size?: number }) {
 export function Money({ value, signed = false }: { value: number; signed?: boolean }) {
   const neg = value < 0
   const s = signed && !neg && value > 0 ? '+' : neg && signed ? '-' : ''
-  return <bdi class="money" dir="ltr">{s}₪{fmt(Math.abs(value))}</bdi>
+  return <bdi class="money" dir="ltr">{s}<span class="cur">₪</span>{fmt(Math.abs(value))}</bdi>
 }
 
 export function Card({ children, title, action, class: cls = '' }: { children: ComponentChildren; title?: string; action?: ComponentChildren; class?: string }) {

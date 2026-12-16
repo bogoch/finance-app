@@ -1,4 +1,5 @@
 import { render } from 'preact'
+import '@fontsource-variable/noto-sans-hebrew'
 import './index.css'
 import { App } from './App.tsx'
 import { preloadGis } from './lib/google.ts'

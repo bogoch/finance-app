@@ -59,7 +59,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       )}
 
       {wrap && !dismissed.includes(`wrap:${wrap.month}`) && (
-        <section class="card wrap">
+        <section class="card">
           <div class="card-head">
             <h2>סיכום {monthName(wrap.month)}</h2>
             <button class="btn small ghost" onClick={() => ctx.run(async () => ctx.setData(await dismiss(ctx.sheetId, ctx.data, `wrap:${wrap.month}`)))}>סגירה</button>
@@ -74,8 +74,9 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       )}
 
       <section class="card hero">
+        <div class="hero-main">
         <p class="eyebrow">הוצאתי ב{monthName(today.slice(0, 7))} עד היום</p>
-        <p class="hero-amount"><Money value={mtd.now} /></p>
+        <p class="hero-amount figure"><Money value={mtd.now} /></p>
         {mtd.change !== null ? (
           <p class={`delta ${mtd.change > 0 ? 'up' : 'down'}`}>
             <bdi dir="ltr">{Math.abs(Math.round(mtd.change * 100))}%</bdi> {mtd.change > 0 ? 'יותר' : 'פחות'} מבאותו זמן בחודש שעבר
@@ -86,6 +87,8 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         ) : (
           <p class="delta muted">אין נתונים להשוואה מהחודש שעבר</p>
         )}
+        </div>
+        <div class="hero-side">
         {projected !== null && projected > 0 && (
           <p class="forecast">
             צפי לסוף {monthName(cur)}: <b><Money value={Math.round(projected)} /></b>
@@ -101,6 +104,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
             </p>
           </div>
         )}
+        </div>
       </section>
 
       <div class="grid-2 home-grid">
@@ -131,7 +135,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
                     {prevCats.size > 0 && <CatDelta now={c.total} before={prevCats.get(c.category) ?? 0} />}
                     <Money value={Math.round(c.total)} />
                   </span>
-                  <span class="bar thin"><span class="fill" style={{ inlineSize: `${(c.total / max) * 100}%`, background: catColor(c.category, settings.categories) }} /></span>
+                  <span class="bar thin"><span class="fill" style={{ inlineSize: `${(c.total / max) * 100}%` }} /></span>
                 </button>
               </li>
             ))}

@@ -10,7 +10,7 @@ export function TxRow({ tx, cats, onClick }: { tx: Tx; cats: string[]; onClick?:
   return (
     <li>
       <Tag class="tx-row" onClick={onClick}>
-        <i class="dot" style={{ background: NON_SPENDING.has(tx.category) ? '#94a3b8' : catColor(tx.category, cats) }} />
+        <i class="dot" style={{ background: NON_SPENDING.has(tx.category) ? 'var(--neutral-fill)' : catColor(tx.category, cats) }} />
         <span class="tx-main">
           <span class="tx-desc"><bdi>{displayName(tx.description)}</bdi></span>
           <span class="tx-sub">
@@ -128,7 +128,7 @@ export function TxSheet({ tx, txs, ctx, onClose, onShowAll }: { tx: Tx | null; t
   return (
     <Sheet open onClose={onClose} title={tx.description}>
       <div class="stack">
-        <p class="sheet-amount"><Money value={tx.amount} signed={tx.amount > 0} /></p>
+        <p class="sheet-amount figure"><Money value={tx.amount} signed={tx.amount > 0} /></p>
         <dl class="details">
           <dt>תאריך</dt><dd>{dayLabel(tx.date, today)}</dd>
           <dt>חשבון</dt><dd>{tx.account === 'בנק' ? 'בנק' : `כרטיס ${tx.account}`}</dd>

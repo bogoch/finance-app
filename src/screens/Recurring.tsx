@@ -17,7 +17,7 @@ export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
     <div class="stack">
       <section class="card hero">
         <p class="eyebrow">חיובים קבועים בכל חודש</p>
-        <p class="hero-amount"><Money value={Math.round(monthly)} /></p>
+        <p class="hero-amount figure"><Money value={Math.round(monthly)} /></p>
         <p class="delta-sub">
           בערך <Money value={monthly * 12} /> בשנה · {active.length} מנויים וחשבונות{plans.length ? ` · ${plans.length} עסקאות בתשלומים` : ''}
         </p>
@@ -80,7 +80,7 @@ export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
       <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.name ?? ''}>
         {open && (
           <>
-            <p class="sheet-amount"><Money value={open.amount} /> <span class="muted small">לחודש</span></p>
+            <p class="sheet-amount figure"><Money value={open.amount} /> <span class="muted small">לחודש</span></p>
             <dl class="details">
               <dt>יום חיוב</dt><dd>בסביבות ה-{open.day} לחודש</dd>
               <dt>החיוב הבא</dt><dd>{open.active ? shortDate(open.next) : 'לא צפוי'}</dd>
