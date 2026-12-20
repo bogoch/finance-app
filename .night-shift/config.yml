@@ -1,0 +1,19 @@
+# Seeded by /new-project; /night-shift asks to confirm these before each night.
+mode: main                # merge_mode main: push to main deploys to Pages
+focus: [all]
+end_time: until-stopped
+timezone: Asia/Jerusalem
+notify: on-trouble
+verify: ["npm test", "npm run build"]
+cannot_verify:
+  - "Real Google sign-in and the real sheet: use the Playwright mock with synthetic rows"
+  - "github.io is blocked from the cloud container: check the live site in the desktop browser"
+main_triggers: ["push to main -> deploy.yml -> GitHub Pages (live for Yonatan)"]
+never_touch:
+  - ".github/workflows/**"
+  - "vite.config.ts base path"
+  - "OAuth client id, sign-in flow, token handling"
+  - "sheet structure (tab names, columns) and any code that deletes rows, rules or settings"
+  - "any financial data, sheet id or token in the repo (it is public)"
+wishes: ""
+max_tasks: 40

@@ -138,6 +138,8 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           <button class="btn danger" onClick={() => { if (confirm('לנתק את הגיליון מהאפליקציה בטלפון הזה? הנתונים בגיליון לא יימחקו.')) { clearAll(); location.reload() } }}>ניתוק הגיליון</button>
         </div>
       </Card>
+
+      <p class="muted small app-version" dir="ltr">v{__APP_VERSION__} · {__BUILD_DATE__}</p>
     </div>
   )
 }
