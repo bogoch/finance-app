@@ -344,3 +344,4 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible) { outline: none; }
 .update-progress .spin { display: inline-flex; }
 .token-input { font-family: ui-monospace, monospace; }
 ol.steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; }
+.app-version { text-align: center; margin: 8px 0 0; }
