@@ -30,6 +30,12 @@ export function ForwardFact({ txs, today }: { txs: Tx[]; today: string }) {
 
 const Est = ({ value }: { value: number }) => <Money value={roundEst(value)} />
 
+/** Why there is no income, as it really is: a file can exist and still not tell. */
+const noIncome = (bank: View['bank']) =>
+  bank === 'stale' ? 'קובץ הבנק האחרון ישן מדי, אז ההכנסה לא ידועה'
+  : bank === 'no-income' ? 'בקובץ הבנק לא מצאתי הכנסה קבועה מחודשים מלאים'
+  : 'אין עדיין קובץ בנק, אז ההכנסה לא ידועה'
+
 const PARTS = [
   ['fixed', 'מנויים וחשבונות'],
   ['installments', 'תשלומים'],
@@ -81,8 +87,13 @@ function Ahead({ view }: { view: View }) {
         </Card>
         {view.basis === null && (
           <Card title="חסרה ההכנסה">
-            <p class="muted">רואים כאן רק מה תפוס. כדי לראות גם כמה נשאר פנוי, מעלים קובץ מהבנק עם המשכורת, או קובעים תקציב חודשי. שניהם בהגדרות.</p>
+            <p class="muted">{noIncome(view.bank)}. לכן רואים כאן רק מה תפוס. כדי לראות גם כמה נשאר פנוי, מעלים קובץ בנק עדכני עם המשכורת, או קובעים תקציב חודשי. שניהם בהגדרות.</p>
             <a class="btn ghost" href="#/settings">להעלאת קובץ בנק או לתקציב</a>
+          </Card>
+        )}
+        {view.unknown.length > 0 && (
+          <Card title="מחכים לקובץ בנק חדש">
+            <p class="muted">קובץ הבנק האחרון ישן, אז החיובים האלה לא נספרים כאן: {view.unknown.map((r, i) => <>{i > 0 && ', '}<bdi>{r.name}</bdi> (<Money value={r.amount} />)</>)}.</p>
           </Card>
         )}
         <Card title="מתי משהו מתפנה">
@@ -96,10 +107,10 @@ function Ahead({ view }: { view: View }) {
             <p class="muted small">סימולציה בלבד. שום מנוי לא מתבטל ושום דבר לא נשמר. החישוב מתחיל בחודש הבא.</p>
             <ul class="rec-list fw-list">
               {view.items.map((r) => {
-                const on = !off.has(r.id)
+                const on = !off.has(r.merchant)
                 return (
                   <li>
-                    <button class="fw-row" role="switch" aria-checked={on} onClick={() => toggle(r.id)}>
+                    <button class="fw-row" role="switch" aria-checked={on} onClick={() => toggle(r.merchant)}>
                       <span class="fw-switch" aria-hidden="true"><i /></span>
                       <span class="rec-name"><bdi>{r.name}</bdi></span>
                       <Money value={r.amount} />
@@ -257,7 +268,7 @@ function How({ view, months }: { view: View; months: ForwardMonth[] }) {
       <summary>איך זה מחושב, וכל המספרים</summary>
       <ul class="muted small">
         {view.basis === 'income' && <li>הכנסה: {view.incomeMonths.length > 2 ? 'החציון של' : 'לפי'} {monthList(view.incomeMonths)}{view.incomeMonths.length === 1 && ' בלבד, אז ההערכה גסה'}.</li>}
-        {view.basis === 'budget' && <li>אין עדיין הכנסה מקובץ בנק, אז החישוב הוא מול התקציב החודשי. <a class="fw-link" href="#/settings">להעלאת קובץ בנק</a></li>}
+        {view.basis === 'budget' && <li>{noIncome(view.bank)}. החישוב הוא מול התקציב החודשי. <a class="fw-link" href="#/settings">להעלאת קובץ בנק</a></li>}
         <li>שאר ההוצאות: מה שיצא חוץ מקבועים ותשלומים, {view.flexibleMonths.length > 1 ? 'החציון של' : 'לפי'} {monthList(view.flexibleMonths)}.</li>
         <li>החודש הנוכחי נספר כולו: מה שכבר ירד ועוד מה שצפוי עד סופו.</li>
         <li>הכול מעוגל, אז סכומים יכולים לא להתחבר בדיוק. זו הערכה, לא יתרה בבנק.</li>

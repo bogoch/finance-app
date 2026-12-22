@@ -19,6 +19,7 @@ export type Settings = {
   budget: number | null
   alertThreshold: number
   categories: string[]
+  aliases: Record<string, string> // renamed categories: old name to new name
 }
 
 // Categories that are not spending: excluded from totals and charts.
@@ -47,6 +48,45 @@ export const DEFAULT_SETTINGS: Settings = {
   budget: null,
   alertThreshold: 500,
   categories: DEFAULT_CATEGORIES,
+  aliases: {},
+}
+
+/**
+ * Turns the category a rule or keyword gives into one the user has now. The list wins; a name that
+ * is not in it follows the renames; one that leads nowhere (deleted, or a newer built-in) is "other".
+ */
+export function categoryResolver(s: Settings): (category: string) => string {
+  const known = new Set([...s.categories, ...NON_SPENDING])
+  const aliases = new Map(Object.entries(s.aliases ?? {})) // a cache from an older version has none
+  return (category) => {
+    const seen = new Set<string>()
+    let c: string | undefined = category
+    while (c !== undefined && !known.has(c)) {
+      if (seen.has(c)) return OTHER
+      seen.add(c)
+      c = aliases.get(c)
+    }
+    return c ?? OTHER
+  }
+}
+
+export const cleanCategoryName = (name: string) => name.trim().replace(/\s+/g, ' ')
+
+/** Why a name can't be used for a category (`own` is its current name when renaming), or null. */
+export function categoryNameError(name: string, categories: string[], own?: string): string | null {
+  const n = cleanCategoryName(name)
+  if (!n) return 'צריך לכתוב שם.'
+  if (n === own) return null
+  if (n === OTHER || NON_SPENDING.has(n)) return `השם "${n}" שמור לאפליקציה.`
+  return categories.includes(n) ? 'כבר יש קטגוריה בשם הזה.' : null
+}
+
+/** Same for a rename, which also can't take a name whose transactions now belong to another category. */
+export function renameError(name: string, s: Settings, own: string): string | null {
+  const error = categoryNameError(name, s.categories, own)
+  if (error) return error
+  const owner = categoryResolver(s)(cleanCategoryName(name))
+  return owner !== OTHER && owner !== own ? `השם הזה היה של "${owner}". בחר שם אחר.` : null
 }
 
 // Built-in keyword rules, checked after the user's own rules.
@@ -235,7 +275,72 @@ export function monthToDate(txs: Tx[], today: string) {
   const now = spend(thisMonth)
   const before = spend(lastSameTime)
   const change = before > 0 ? (now - before) / before : null
-  return { now, before, change, thisMonth }
+  return { now, before, change, thisMonth, lastSameTime }
+}
+
+/** Identifies a merchant's transactions; falls back to the description when the name is only digits or codes. */
+export const merchantKey = (t: Pick<Tx, 'merchant' | 'description'>) => t.merchant || t.description.trim().toLowerCase()
+
+export type Driver = {
+  merchant: string // see merchantKey
+  name: string
+  diff: number // positive = spent more than last month
+  /**
+   * new / gone: only in this month / only in last month. later: last month it was charged after this day.
+   * pending: a monthly charge that hasn't come yet. nodata: from the bank, whose file
+   * is missing for the other month (or doesn't reach that day yet).
+   */
+  kind: 'more' | 'less' | 'new' | 'gone' | 'later' | 'pending' | 'nodata' | 'refund'
+}
+
+/**
+ * Up to 3 merchants behind the month-to-date gap, biggest first; only ones that push the same way.
+ * `fixed`: merchants with an active monthly charge, so one that is merely not charged yet isn't called a saving.
+ */
+export function explainChange(txs: Tx[], today: string, fixed: Set<string> = new Set()): Driver[] {
+  const { now, before, thisMonth, lastSameTime } = monthToDate(txs, today)
+  const gap = now - before
+  if (before <= 0 || now < 0 || Math.abs(gap) < 100 || Math.abs(gap) < before * 0.1) return []
+  const cur = monthKey(today)
+  const prev = addMonths(cur, -1)
+  const bankUntil = txs.reduce((d, t) => (t.source === 'bank' && t.date <= today && t.date > d ? t.date : d), '')
+  const bankLastMonth = txs.some((t) => t.source === 'bank' && monthKey(t.date) === prev)
+  const group = (list: Tx[]) => {
+    const m = new Map<string, Tx[]>()
+    for (const t of list.filter(isSpending)) m.set(merchantKey(t), [...(m.get(merchantKey(t)) ?? []), t])
+    return m
+  }
+  const a = group(thisMonth)
+  const b = group(lastSameTime)
+  // Charges outside the compared days: later last month, or already listed for later this month.
+  const rest = group(txs.filter((t) => t.amount < 0 && ((monthKey(t.date) === prev && !lastSameTime.includes(t)) || (monthKey(t.date) === cur && t.date > today))))
+
+  const kindOf = (merchant: string, diff: number): Driver['kind'] => {
+    const mine = a.get(merchant) ?? []
+    const last = b.get(merchant) ?? []
+    const others = rest.get(merchant) ?? []
+    if (diff > 0) {
+      if (spend(last) < 0) return 'refund'
+      if (last.length) return 'more'
+      if (!bankLastMonth && mine.every((t) => t.source === 'bank')) return 'nodata'
+      return others.some((t) => monthKey(t.date) === prev) ? 'later' : 'new'
+    }
+    if (spend(mine) < 0) return 'refund'
+    if (mine.length) return 'less'
+    if (last.every((t) => t.source === 'bank' && bankUntil < cur + t.date.slice(7))) return 'nodata'
+    const nextPayment = last.some((t) => {
+      const m = t.memo.match(INSTALLMENT)
+      return !!m && Number(m[1]) < Number(m[2]) && daysBetween(t.date, today) <= 40
+    })
+    return fixed.has(merchant) || nextPayment || others.some((t) => monthKey(t.date) === cur) ? 'pending' : 'gone'
+  }
+
+  return [...new Set([...a.keys(), ...b.keys()])]
+    .map((merchant) => ({ merchant, diff: spend(a.get(merchant) ?? []) - spend(b.get(merchant) ?? []) }))
+    .filter((d) => d.diff * gap > 0 && Math.abs(d.diff) >= Math.abs(gap) * 0.15)
+    .sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff))
+    .slice(0, 3)
+    .map((d) => ({ ...d, name: displayName((a.get(d.merchant) ?? b.get(d.merchant)!)[0].description), kind: kindOf(d.merchant, d.diff) }))
 }
 
 /** Running total of spending per day of the month: index 0 = day 1. */
@@ -260,18 +365,24 @@ export const daysInMonth = (month: string) => {
  * plus what last month spent in the rest of the month. A listed charge replaces last month's
  * matching one (the previous payment of the same plan), so it is not counted twice.
  * Falls back to the daily pace so far when there is no last month.
+ * `expected`: monthly charges still to come this month. Only ones without a row last month or a listed
+ * one are added (a bank charge while the bank file is old); the others are already counted.
  */
-export function forecast(txs: Tx[], today: string): number | null {
+export function forecast(txs: Tx[], today: string, expected: { merchant: string; amount: number; next: string }[] = []): number | null {
   const cur = monthKey(today)
   const prev = addMonths(cur, -1)
   const day = Number(today.slice(8, 10))
   const now = cumulative(txs, cur, day)[day - 1] ?? 0
-  if (day === daysInMonth(cur)) return now
   const known = txs.filter((t) => monthKey(t.date) === cur && t.date > today && isSpending(t))
-  const sure = now + spend(known)
   const last = txs.filter((t) => monthKey(t.date) === prev)
+  // Last month only speaks for the days still ahead: an earlier charge there is not in `rest` below.
+  const ahead = day === daysInMonth(cur) ? [] : last.filter((t) => Number(t.date.slice(8, 10)) > day)
+  const counted = new Set([...ahead, ...known].map((t) => t.merchant))
+  const extra = expected.filter((e) => !counted.has(e.merchant)).reduce((s, e) => s + e.amount, 0)
+  const sure = now + spend(known) + extra
+  if (day === daysInMonth(cur)) return sure
   if (spend(last) > 0) {
-    const rest = last.filter((t) => Number(t.date.slice(8, 10)) > day && isSpending(t))
+    const rest = ahead.filter(isSpending)
     for (const k of known) {
       // The amount alone is not enough for plans: the first payment is often bigger.
       const plan = rest.findIndex((t) => isNextPayment(t, k))
@@ -382,11 +493,64 @@ export function insights(all: Tx[], today: string): Insight[] {
   return out
 }
 
-export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: string; date: string }
+export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: string; date: string; txId: string }
 
 export const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
 
 export const INSTALLMENT = /תשלום\s*(\d+)\s*מתוך\s*(\d+)/
+
+export const COMPANIES: Record<string, string> = { visaCal: 'כאל', isracard: 'ישראכרט', max: 'מקס', amex: 'אמריקן אקספרס', otsarHahayal: 'אוצר החייל' }
+
+/** The scraper's company id (visaCal, isracard...), which ends the row's hash. Empty when unknown. */
+export const companyOf = (t: Tx): string => t.id.match(/_([a-zA-Z]+)_\d+$/)?.[1] ?? ''
+
+export type QuietCard = { account: string; company: string; days: number }
+
+/**
+ * Cards that went quiet while the scraper keeps running, maybe because their login fails.
+ * The sheet has no per-card status, so this is a guess from how often each card is usually used.
+ */
+export function quietAccounts(txs: Tx[], today: string, lastRun: string | null): QuietCard[] {
+  // A scraper that didn't run lately is reported on its own.
+  if (!lastRun || daysBetween(lastRun.slice(0, 10), today) > 1) return []
+  const cards = new Map<string, string[]>()
+  const companies = new Map<string, string>()
+  for (const t of upTo(txs, today)) {
+    // Later installments are listed in advance, so they don't show the card was reached that day.
+    if (t.source !== 'card' || !t.account || Number(t.memo.match(INSTALLMENT)?.[1] ?? 1) > 1) continue
+    cards.set(t.account, [...(cards.get(t.account) ?? []), t.date])
+    if (companyOf(t)) companies.set(t.account, companyOf(t))
+  }
+  const quiet: QuietCard[] = []
+  const seen: QuietCard[] = []
+  for (const [account, dates] of cards) {
+    const active = [...new Set(dates)].sort()
+    const last = active[active.length - 1]
+    const card = { account, company: companies.get(account) ?? '', days: daysBetween(last, today) }
+    seen.push(card)
+    if (dates.length < 8 || daysBetween(active[0], last) < 30) continue
+    const gaps = active.slice(1).map((d, i) => daysBetween(active[i], d)).sort((a, b) => a - b)
+    const usual = gaps[Math.ceil(gaps.length * 0.9) - 1]
+    // Silent for more than 120 days: the card was probably closed.
+    if (card.days > Math.max(10, 3 * usual) && card.days <= 120) quiet.push(card)
+  }
+  // One login serves all of a company's cards: if a newer one isn't quiet, this one is just unused or replaced.
+  const loginWorks = (q: QuietCard) => q.company !== '' && seen.some((c) => c.company === q.company && c.days < q.days && !quiet.includes(c))
+  return quiet.filter((q) => !loginWorks(q)).sort((a, b) => a.account.localeCompare(b.account))
+}
+
+/** One entry per line to show: several quiet cards of one company become one entry, with the latest activity. */
+export function quietLines(cards: QuietCard[]): { name: string; whole: boolean; days: number }[] {
+  const lines = new Map<string, { name: string; whole: boolean; days: number }>()
+  for (const c of cards) {
+    const company = COMPANIES[c.company]
+    const same = company ? cards.filter((o) => o.company === c.company) : [c]
+    const whole = same.length > 1
+    const name = whole ? company : c.account
+    lines.set(name, { name, whole, days: Math.min(...same.map((o) => o.days)) })
+  }
+  return [...lines.values()]
+}
 
 /** b is the payment right after a in the same installment plan. */
 function isNextPayment(a: Tx, b: Tx): boolean {
@@ -455,7 +619,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
     const list = same.filter((t, i) => same.some((o, j) => j !== i && (t.time === null || o.time === null || Math.abs(t.time - o.time) <= 600_000)))
     if (list.length > 1 && -list[0].amount >= 20) {
       const t = list[0]
-      alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${displayName(t.description)} באותו יום` })
+      alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, txId: t.id, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${displayName(t.description)} באותו יום` })
     }
   }
 
@@ -467,7 +631,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
       (o) => o.merchant === t.merchant && o.date < t.date && daysBetween(o.date, t.date) >= 7 && daysBetween(o.date, t.date) <= 70 && Math.abs(o.amount - t.amount) <= -t.amount * 0.15,
     )
     if (-t.amount >= threshold && daysBetween(t.date, today) <= 30 && !regular) {
-      alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${displayName(t.description)}` })
+      alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, txId: t.id, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${displayName(t.description)}` })
     }
   }
 
@@ -492,7 +656,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
     if (daySpread(run.map((t) => Number(t.date.slice(8, 10)))) > 6) continue
     const prev = before[before.length - 1]
     if (-b.amount >= hi * 1.05 && -b.amount - hi >= 3) {
-      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, text: `המנוי ב-${displayName(b.description)} התייקר: ₪${fmt(-prev.amount)} ← ₪${fmt(-b.amount)}` })
+      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, txId: b.id, text: `מנוי התייקר: ₪${fmt(-prev.amount)} ← ₪${fmt(-b.amount)} ב-${displayName(b.description)}` })
     }
   }
   return alerts.sort((x, y) => (x.date < y.date ? 1 : -1))

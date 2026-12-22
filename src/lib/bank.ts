@@ -41,6 +41,7 @@ export function parseBankSheet(rows: unknown[][]): BankRow[] {
   const c = { date: col('תאריך'), credit: col('זכות'), debit: col('חובה'), desc: col('תיאור'), ref: col('אסמכתא') }
   if (c.date < 0) throw new Error('לא מצאתי בקובץ עמודת "תאריך".')
   const out: BankRow[] = []
+  const seen = new Map<string, number>()
   for (const r of rows.slice(headerIdx + 1)) {
     const date = toIsoDate(r[c.date])
     if (!date) continue
@@ -48,7 +49,12 @@ export function parseBankSheet(rows: unknown[][]): BankRow[] {
     if (amount === 0) continue
     const description = String(r[c.desc] ?? '').trim().replace(/\s+/g, ' ')
     const reference = c.ref >= 0 ? String(r[c.ref] ?? '').trim() : ''
-    out.push({ date, amount, description, reference, hash: `bank|${date}|${amount}|${reference}|${normalizeMerchant(description)}` })
+    // Identical rows in one file are separate transactions (two equal withdrawals on one day): number the 2nd and on.
+    // The first keeps the plain hash, so files that were already uploaded still match.
+    const base = `bank|${date}|${amount}|${reference}|${normalizeMerchant(description)}`
+    const n = (seen.get(base) ?? 0) + 1
+    seen.set(base, n)
+    out.push({ date, amount, description, reference, hash: n > 1 ? `${base}#${n}` : base })
   }
   return out
 }

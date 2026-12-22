@@ -1,13 +1,12 @@
 // "הכסף הפנוי": how much of the next months' money is already taken, and when some of it frees up.
 // Pure logic, no DOM. Everything here is an estimate; the screen rounds it with `roundEst`.
 import { INSTALLMENT, NON_SPENDING, addMonths, displayName, isSpending, monthKey, monthlyFlow, spend, upTo, type Tx } from './model.ts'
-import { findInstallments, findRecurring, type Installment, type Recurring } from './recurring.ts'
+import { bankAsOf, bankIsStale, findInstallments, findRecurring, type Installment, type Recurring } from './recurring.ts'
 
 export const FORWARD_MONTHS = 6
 const LOOK_BACK = 6 // how many past months may serve as a basis
 const BASIS = 3 // how many of them are used
 
-export type ForwardItem = Recurring & { id: string }
 export type ForwardMonth = {
   month: string
   fixed: number // subscriptions and bills
@@ -22,7 +21,9 @@ export type Forward = {
   incomeMonths: string[] // months behind the typical income
   flexible: number
   flexibleMonths: string[] // months behind the typical flexible spending
-  items: ForwardItem[]
+  bank: 'ok' | 'none' | 'stale' | 'no-income' // why the income is or isn't known
+  items: Recurring[] // the active ones, same as on the recurring screen
+  unknown: Recurring[] // from a bank file that is too old: not counted
   plans: Installment[]
   frees: FreeUp[]
   now: { month: string; fixed: number; charged: string[]; installments: number; flexible: number } // already out this month
@@ -39,8 +40,8 @@ export function median(xs: number[]): number {
 export const roundEst = (n: number) => Math.round(n / 10) * 10 || 0
 
 /** Yearly saving of the subscriptions switched off in the simulation. */
-export const yearlySaving = (items: ForwardItem[], off: ReadonlySet<string>) =>
-  items.filter((r) => off.has(r.id)).reduce((s, r) => s + r.amount, 0) * 12
+export const yearlySaving = (items: Recurring[], off: ReadonlySet<string>) =>
+  items.filter((r) => off.has(r.merchant)).reduce((s, r) => s + r.amount, 0) * 12
 
 /** First month a plan still has to be paid in. */
 const firstUnpaid = (p: Installment) => addMonths(p.endMonth, p.paid - p.total + 1)
@@ -61,22 +62,7 @@ function typicalIncome(xs: number[]): number {
   return xs.length === 2 && Math.min(...xs) > 0 ? Math.min(...xs) : median(xs)
 }
 
-const newestOf = (txs: Tx[]) => txs.reduce((m, t) => (t.date > m ? t.date : m), '')
 const oldestOf = (txs: Tx[]) => txs.reduce((m, t) => (!m || t.date < m ? t.date : m), '')
-
-/**
- * Bank rows arrive in a monthly file, so between uploads a rent or a loan looks "stopped".
- * They are judged as of the last bank row, cards as of today.
- */
-function recurringItems(txs: Tx[], today: string, oldest: string): ForwardItem[] {
-  const card = txs.filter((t) => t.source === 'card')
-  const bank = txs.filter((t) => t.source === 'bank')
-  const last = newestOf(bank)
-  return [
-    ...findRecurring(card, today).map((r) => ({ ...r, id: `card|${r.merchant}` })),
-    ...findRecurring(bank, last && monthKey(last) >= oldest ? last : today).map((r) => ({ ...r, id: `bank|${r.merchant}` })),
-  ]
-}
 
 /**
  * The basis for the view, or `{ short }` (how many full months there are) when there are fewer than 2.
@@ -88,7 +74,6 @@ function recurringItems(txs: Tx[], today: string, oldest: string): ForwardItem[]
 export function forward(all: Tx[], today: string, budget: number | null): Forward | { short: number } {
   const cur = monthKey(today)
   const txs = upTo(all, today)
-  const oldest = addMonths(cur, -LOOK_BACK)
   const isPayment = (t: Tx) => INSTALLMENT.test(t.memo)
   const inMonth = (m: string) => txs.filter((t) => monthKey(t.date) === m)
 
@@ -100,22 +85,23 @@ export function forward(all: Tx[], today: string, budget: number | null): Forwar
 
   const bank = txs.filter((t) => t.source === 'bank')
   const bankFrom = oldestOf(bank)
-  const bankTo = newestOf(bank)
-  const covered = full.filter((f) => bankFrom <= `${f.month}-10` && bankTo >= `${f.month}-20`).slice(0, BASIS)
+  const bankTo = bankAsOf(txs, today)
+  const stale = bankTo !== null && bankIsStale(bankTo, today)
+  const covered = full.filter((f) => bankTo && !stale && bankFrom <= `${f.month}-10` && bankTo >= `${f.month}-20`).slice(0, BASIS)
   const typical = typicalIncome(covered.map((f) => f.income))
   const paid = typical > 0 ? covered : []
   const basis = paid.length ? 'income' : budget ? 'budget' : null
   const flexFrom = paid.length ? paid : full.slice(0, BASIS)
 
   // Every charge that is recurring (also of subscriptions that stopped) or part of a plan isn't flexible.
-  const found = recurringItems(txs, today, oldest)
+  const found = findRecurring(txs, today)
   // `history` is only the latest once-a-month run, so older charges of the same bill are matched by amount.
-  const amounts = new Map(found.map((r) => [r.id, r.history.map((h) => h.amount)]))
+  const amounts = new Map(found.map((r) => [r.merchant, r.history.map((h) => h.amount)]))
   const isFixed = (t: Tx) =>
-    t.amount < 0 && !isPayment(t) && !!amounts.get(`${t.source}|${t.merchant}`)?.some((a) => Math.abs(-t.amount - a) <= a * 0.15)
+    t.amount < 0 && !isPayment(t) && !!amounts.get(t.merchant)?.some((a) => Math.abs(-t.amount - a) <= a * 0.15)
   const flexibleIn = (m: string) => Math.max(0, spend(inMonth(m).filter((t) => !isPayment(t) && !isFixed(t))))
 
-  const items = found.filter((r) => r.active).sort((a, b) => b.amount - a.amount)
+  const items = found.filter((r) => r.active)
   const plans = findInstallments(all, today)
     .filter((p) => !NON_SPENDING.has(p.category))
     .sort((a, b) => (a.endMonth < b.endMonth ? -1 : a.endMonth > b.endMonth ? 1 : b.amount - a.amount))
@@ -144,13 +130,15 @@ export function forward(all: Tx[], today: string, budget: number | null): Forwar
     incomeMonths: paid.map((f) => f.month),
     flexible: median(flexFrom.map((f) => flexibleIn(f.month))),
     flexibleMonths: flexFrom.map((f) => f.month),
+    bank: paid.length ? 'ok' : !bankTo ? 'none' : stale ? 'stale' : 'no-income',
     items,
+    unknown: found.filter((r) => r.unknown),
     plans,
     frees,
     now: {
       month: cur,
       fixed: spend(chargedNow),
-      charged: chargedNow.map((t) => `${t.source}|${t.merchant}`),
+      charged: chargedNow.map((t) => t.merchant),
       installments: Math.max(0, spend(payments)),
       flexible: flexibleIn(cur),
     },
@@ -161,7 +149,8 @@ export function forward(all: Tx[], today: string, budget: number | null): Forwar
  * This month and the next 5. Free = income - fixed - installments - flexible.
  *
  * This month is a whole month too, not "what's left from today": what already went out, plus what is still
- * expected. A subscription counts once: its real charge if it already came, otherwise the expected one.
+ * expected. A subscription counts once: its real charge if it already came, otherwise the usual one, whether it
+ * is still expected or was probably charged on a day the bank file doesn't reach yet.
  * A plan's payment is either in the rows (paid) or still unpaid, never both. Flexible is the typical amount,
  * or what was already spent when that is more.
  *
@@ -171,7 +160,7 @@ export function forward(all: Tx[], today: string, budget: number | null): Forwar
 export function forwardMonths(f: Forward, off: ReadonlySet<string> = new Set()): ForwardMonth[] {
   return Array.from({ length: FORWARD_MONTHS }, (_, i) => {
     const month = addMonths(f.now.month, i)
-    const items = i === 0 ? f.items.filter((r) => !f.now.charged.includes(r.id)) : f.items.filter((r) => !off.has(r.id))
+    const items = i === 0 ? f.items.filter((r) => !f.now.charged.includes(r.merchant)) : f.items.filter((r) => !off.has(r.merchant))
     const fixed = items.reduce((s, r) => s + r.amount, i === 0 ? f.now.fixed : 0)
     const installments = f.plans.reduce((s, p) => s + paymentIn(p, month), i === 0 ? f.now.installments : 0)
     const flexible = i === 0 ? Math.max(f.flexible, f.now.flexible) : f.flexible

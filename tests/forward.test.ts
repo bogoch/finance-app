@@ -2,6 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { rowsToTxs } from '../src/lib/model.ts'
+import { expectedCharges, findRecurring } from '../src/lib/recurring.ts'
 import { forward, forwardMonths, median, roundEst, yearlySaving, type Forward } from '../src/lib/forward.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
@@ -43,7 +44,7 @@ test('free = income - fixed - installments - flexible, six months from the curre
 test('this month: a charge that came and one still expected each count once', () => {
   // On 5/12 Netflix was charged, the rent was not yet.
   const f = make(base(), '2026-12-05')
-  assert.deepEqual(f.now.charged, ['card|netflix'])
+  assert.deepEqual(f.now.charged, ['netflix'])
   assert.equal(forwardMonths(f)[0].fixed, 4050)
 })
 
@@ -56,7 +57,7 @@ test('this month: flexible is what was already spent when it is more than usual'
 
 test('rent stays committed between two bank uploads', () => {
   const f = make(base(['09', '10', '11']), '2026-12-29')
-  assert.ok(f.items.some((x) => x.id.startsWith('bank|') && x.amount === 4000))
+  assert.ok(f.items.some((x) => x.name === 'שכר דירה' && x.amount === 4000))
   assert.deepEqual(f.incomeMonths, ['2026-11', '2026-10', '2026-09'])
   assert.equal(forwardMonths(f)[0].fixed, 4050)
 })
@@ -102,7 +103,7 @@ test('a stopped subscription is neither committed nor flexible', () => {
 
 test('switching off a subscription changes the next months only, and nothing else', () => {
   const f = make(base())
-  const off = new Set(['card|netflix'])
+  const off = new Set(['netflix'])
   assert.deepEqual(forwardMonths(f, off).map((m) => m.fixed), [4050, 4000, 4000, 4000, 4000, 4000])
   assert.equal(yearlySaving(f.items, off), 600)
   assert.equal(forwardMonths(f)[1].fixed, 4050)
@@ -131,7 +132,7 @@ test('fewer than two full months: no forecast', () => {
 
 test('an extra charge of a bill in an old month does not make it flexible spending too', () => {
   const f = make([...base(), b('30/10/2026', -4000, 'שכר דירה')])
-  assert.equal(f.items.find((x) => x.id.startsWith('bank|'))?.months, 2) // the run restarts after October
+  assert.equal(f.items.find((x) => x.name === 'שכר דירה')?.months, 2) // the run restarts after October
   assert.equal(f.flexible, 1000)
   assert.equal(forwardMonths(f)[1].free, 4950)
 })
@@ -163,9 +164,36 @@ test('income: a bonus in one of two months does not raise the typical income', (
 test('income: bank months without any income fall back to the budget, or to nothing', () => {
   assert.equal(make(bankOnly(M), TODAY, 3000).basis, 'budget')
   assert.equal(make(bankOnly(M)).basis, null)
+  // A file exists, so the screen must not say there is none.
+  assert.equal(make(bankOnly(M), TODAY, 3000).bank, 'no-income')
+  assert.equal(make(base([]), TODAY, 3000).bank, 'none')
+  assert.equal(make(base()).bank, 'ok')
 })
 
 test('a bigger first payment still due this month uses its own amount', () => {
   const f = make([...base(), r('28/12/2026', -300, 'מקרר', 'תשלום 1 מתוך 3'), r('28/01/2027', -100, 'מקרר', 'תשלום 2 מתוך 3')])
   assert.deepEqual(forwardMonths(f).map((m) => m.installments), [300, 100, 100, 0, 0, 0])
+})
+
+test('the recurring screen and the forward view agree about a rent from an old bank file', () => {
+  const cards = (m: string) => [r(`02/${m}`, -50, 'NETFLIX'), r(`03/${m}`, -600, 'רמי לוי'), r(`19/${m}`, -400, 'רמי לוי')]
+  const rows = [...base(['09', '10', '11']), ...['01/2027', '02/2027', '03/2027'].flatMap(cards)]
+  const txs = rowsToTxs([H, ...rows], new Map())
+  const names = (xs: { name: string }[]) => xs.map((x) => x.name).sort()
+  for (const today of ['2026-12-05', '2026-12-22', '2027-01-25', '2027-02-20', '2027-03-20']) {
+    const now = findRecurring(txs, today)
+    const ahead = make(rows, today)
+    assert.deepEqual(names(ahead.items), names(now.filter((x) => x.active)), today)
+    assert.deepEqual(names(ahead.unknown), names(now.filter((x) => x.unknown)), today)
+    const [first, next] = forwardMonths(ahead)
+    // Everything still expected this month is inside this month's committed money.
+    const expected = expectedCharges(now, today).filter((x) => !ahead.now.charged.includes(x.merchant))
+    assert.ok(first.fixed >= ahead.now.fixed + expected.reduce((s, x) => s + x.amount, 0), today)
+    assert.equal(next.fixed, now.filter((x) => x.active).reduce((s, x) => s + x.amount, 0), today)
+  }
+  // The file ends on 20/11. Within 100 days the rent goes on; later neither it nor the salary is claimed.
+  const fresh = make(rows, '2027-02-20')
+  assert.deepEqual([fresh.basis, forwardMonths(fresh)[0].fixed], ['income', 4050])
+  const old = make(rows, '2027-03-20')
+  assert.deepEqual([old.basis, old.bank, names(old.unknown), forwardMonths(old)[1].fixed], [null, 'stale', ['שכר דירה'], 50])
 })
