@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'preact/hooks'
 import { readSheet } from 'read-excel-file/browser'
 import type { Ctx } from '../App.tsx'
-import { OTHER, displayName, quietAccounts, spend, upTo, parseRuleKey, type Settings, type Tx } from '../lib/model.ts'
+import { COMPANIES, OTHER, companyOf, displayName, quietAccounts, spend, upTo, parseRuleKey, type Settings, type Tx } from '../lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
-import { Card, Icon, Total, catColor, todayIso } from '../ui.tsx'
+import { Card, Icon, Total, catColor, since, todayIso } from '../ui.tsx'
 import { getGhToken, setGhToken, testToken } from '../lib/github.ts'
 
 export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
@@ -150,16 +150,14 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   )
 }
 
-const COMPANIES: Record<string, string> = { visaCal: 'כאל', isracard: 'ישראכרט', max: 'מקס', amex: 'אמריקן אקספרס', otsarHahayal: 'אוצר החייל' }
-
 /** Which accounts send data and when each last had a transaction, so a stuck card is noticed. */
 function AccountsCard({ txs, lastRun }: { txs: Tx[]; lastRun: string | null }) {
   const today = todayIso()
-  const quiet = new Set(quietAccounts(txs, today, lastRun).map((q) => q.account))
+  const quiet = new Set(since(lastRun).stale ? [] : quietAccounts(txs, today, lastRun).map((q) => q.account))
   const map = new Map<string, { count: number; last: string; company: string }>()
   for (const t of txs) {
     const key = t.account || '?'
-    const company = t.source === 'bank' ? 'בנק (קובץ)' : COMPANIES[t.id.match(/_([a-zA-Z]+)_\d+$/)?.[1] ?? ''] ?? ''
+    const company = t.source === 'bank' ? 'בנק (קובץ)' : COMPANIES[companyOf(t)] ?? ''
     const cur = map.get(key)
     if (!cur) map.set(key, { count: 1, last: t.date, company })
     else {
@@ -187,7 +185,7 @@ function AccountsCard({ txs, lastRun }: { txs: Tx[]; lastRun: string | null }) {
             )
           })}
         </ul>
-        <p class="muted small">כרטיס שאין בו עסקאות הרבה יותר זמן מהרגיל אצלו (לפחות שבוע) מסומן, למקרה שהסריקה שלו נתקעה.</p>
+        <p class="muted small">כרטיס שאין בו עסקאות הרבה יותר זמן מהרגיל אצלו (יותר מ-10 ימים) מסומן, למקרה שהסריקה שלו נתקעה.</p>
       </Card>
     </div>
   )

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, quietAccounts, upTo, type Tx } from '../lib/model.ts'
+import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, quietAccounts, quietLines, upTo, type Tx } from '../lib/model.ts'
 import { expectedCharges, findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
@@ -42,7 +42,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const facts = useMemo(() => insights(txs, today), [txs, today])
   const [open, setOpen] = useState<Tx | null>(null)
   const updated = since(lastRun)
-  const quiet = updated.stale ? [] : quietAccounts(txs, today, lastRun)
+  const quiet = updated.stale ? [] : quietLines(quietAccounts(txs, today, lastRun))
   const showAccounts = (e: Event) => {
     e.preventDefault()
     ctx.go('settings')
@@ -179,9 +179,11 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       {quiet.length > 0 && (
         <p class="quiet-note">
           <a href="#/settings" onClick={showAccounts}>
-            {quiet.length === 1
-              ? <>כרטיס <bdi>{quiet[0].account}</bdi>: אין עסקאות כבר {quiet[0].days} {quiet[0].days <= 10 ? 'ימים' : 'יום'}. אולי הסריקה שלו נתקעה.</>
-              : <>כרטיסים <bdi>{quiet.map((q) => q.account).join(', ')}</bdi>: אין עסקאות כבר זמן רב מהרגיל. אולי הסריקה שלהם נתקעה.</>}
+            {quiet.map((q) => (
+              <span key={q.name}>
+                {q.whole ? 'כל כרטיסי' : 'כרטיס'} <bdi>{q.name}</bdi>: אין עסקאות כבר {q.days} יום. אולי הסריקה {q.whole ? 'שלהם' : 'שלו'} נתקעה.
+              </span>
+            ))}
           </a>
         </p>
       )}

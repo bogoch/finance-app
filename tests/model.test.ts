@@ -1,7 +1,7 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey, quietAccounts } from '../src/lib/model.ts'
+import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey, quietAccounts, quietLines, companyOf } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
@@ -305,19 +305,20 @@ test('large alert: a usual big basket every week or two is regular', () => {
 // quietAccounts: a card that stopped sending rows while the scraper keeps running.
 const day = (n: number) => new Date(Date.parse('2026-06-30') - n * 86400000).toISOString().slice(0, 10)
 const RAN = '2026-06-30T06:00:00.000Z'
-const card = (ago: number[], acc = '1111', memo = '') =>
-  rowsToTxs([H, ...ago.map((n, i) => [day(n), -10, 'חנות', memo, '', acc, `${acc}-${n}-${i}-${memo}`, '', '', 'moneyman', '', 'ILS'])], new Map())
+const card = (ago: number[], acc = '1111', memo = '', company = '') =>
+  rowsToTxs([H, ...ago.map((n, i) => [day(n), -10, 'חנות', memo, '', acc, `${acc}-${n}-${i}-${memo}${company && `_${company}_${i}`}`, '', '', 'moneyman', '', 'ILS'])], new Map())
 const every = (step: number, from: number, count = 10) => Array.from({ length: count }, (_, i) => from + i * step)
-const quiet = (txs: ReturnType<typeof card>, lastRun: string | null = RAN) => quietAccounts(txs, '2026-06-30', lastRun)
+const quiet = (txs: ReturnType<typeof card>, lastRun: string | null = RAN) =>
+  quietAccounts(txs, '2026-06-30', lastRun).map(({ account, days }) => ({ account, days }))
 
 test('quietAccounts: a weekly card is quiet only after about three of its usual gaps', () => {
   assert.deepEqual(quiet(card(every(7, 21))), [])
   assert.deepEqual(quiet(card(every(7, 22))), [{ account: '1111', days: 22 }])
 })
 
-test('quietAccounts: a daily card waits at least a week', () => {
-  assert.deepEqual(quiet(card(every(1, 7, 40))), [])
-  assert.deepEqual(quiet(card(every(1, 8, 40))), [{ account: '1111', days: 8 }])
+test('quietAccounts: a daily card waits at least 10 days', () => {
+  assert.deepEqual(quiet(card(every(1, 10, 40))), [])
+  assert.deepEqual(quiet(card(every(1, 11, 40))), [{ account: '1111', days: 11 }])
 })
 
 test('quietAccounts: a rarely used card gets a long leash', () => {
@@ -350,4 +351,31 @@ test('quietAccounts: future rows and listed installments do not count as activit
   assert.deepEqual(quiet([...card(every(7, 40)), ...card([3], '1111', 'תשלום 1 מתוך 6')]), [])
   const bank = card(every(7, 40), 'בנק').map((t) => ({ ...t, source: 'bank' as const }))
   assert.deepEqual(quiet(bank), [])
+})
+
+test('companyOf: reads the company from the end of the hash', () => {
+  assert.equal(companyOf(card([1], '1111', '', 'visaCal')[0]), 'visaCal')
+  assert.equal(companyOf(card([1])[0]), '')
+})
+
+test('quietAccounts: newer activity on another card of the same company clears a quiet card', () => {
+  const old = card(every(7, 40), '1111', '', 'visaCal')
+  assert.deepEqual(quiet([...old, ...card([2], '2222', '', 'visaCal')]), [])
+  const flagged = [{ account: '1111', days: 40 }]
+  assert.deepEqual(quiet([...old, ...card([2], '2222', '', 'isracard')]), flagged)
+  assert.deepEqual(quiet([...old, ...card([60], '2222', '', 'visaCal')]), flagged) // older activity proves nothing
+  assert.deepEqual(quiet([...card(every(7, 40)), ...card([2], '2222')]), flagged) // unknown company
+})
+
+test('quietLines: a company whose cards are all quiet gets one line, others one per card', () => {
+  const txs = [
+    ...card(every(7, 40), '1111', '', 'visaCal'), ...card(every(7, 25), '2222', '', 'visaCal'),
+    ...card(every(7, 30), '3333', '', 'isracard'), ...card(every(7, 35), '4444'), ...card(every(7, 36), '5555'),
+  ]
+  assert.deepEqual(quietLines(quietAccounts(txs, '2026-06-30', RAN)), [
+    { name: 'כאל', whole: true, days: 25 },
+    { name: '3333', whole: false, days: 30 },
+    { name: '4444', whole: false, days: 35 },
+    { name: '5555', whole: false, days: 36 },
+  ])
 })
