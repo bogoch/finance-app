@@ -1,9 +1,9 @@
-## עכשיו (03:19)
-רץ: סקירה של כל הלילה
-נכנסו: 18 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: שתי עמודות במסך מחשב
-![](https://raw.githubusercontent.com/bogoch/finance-app/claude/night-shift-2026-12-22/.night-shift/reports/2026-12-22/15/after-settings-1280.jpg)
-בריאות: טסטים 137/137 · build עובר
+## עכשיו (03:26)
+רץ: דוח מסכם
+נכנסו: 19 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: תיקונים ממשתמש מדומה ומסקירת הלילה
+![](https://raw.githubusercontent.com/bogoch/finance-app/claude/night-shift-2026-12-22/.night-shift/reports/2026-12-22/18/after-home-390.jpg)
+בריאות: טסטים 139/139 · build עובר
 הבא בתור: משתמש מדומה, סקירה של כל הלילה, דוח בוקר
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית `stop`
 
@@ -33,3 +33,4 @@
 - #05 · sonnet→opus · shipped after 1 fix round (back to Home lost its place) · 03:15
 - #17 · opus (directly) · mechanical; the Excel reader part landed in #11 · 03:18
 - #15 · sonnet · shipped, review clean (one breakpoint simplified) · 03:19
+- #18 · opus · user run (1 persona) + whole-night review: 6 problems found, all fixed; 2 nits applied · 03:26
