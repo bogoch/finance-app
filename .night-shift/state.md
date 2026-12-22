@@ -1,8 +1,7 @@
-## עכשיו (03:15)
+## עכשיו (03:18)
 רץ: פריסה למחשב, משתמש מדומה
-נכנסו: 16 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: תיקוני תצוגה קטנים
-![](https://raw.githubusercontent.com/bogoch/finance-app/claude/night-shift-2026-12-22/.night-shift/reports/2026-12-22/05/after-names-390.jpg)
+נכנסו: 17 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: קודי הזמנה מומצאים בטסטים
 בריאות: טסטים 137/137 · build עובר
 הבא בתור: משתמש מדומה, סקירה של כל הלילה, דוח בוקר
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית `stop`
@@ -31,3 +30,4 @@
 - #20 · opus · shipped after 1 fix round (7 doubtful words removed) · 03:10
 - #07 · opus · own draft PR 13 after 1 fix round (refresh lost a pending save, and opened sign-in); not verified on an installed phone app · 03:15
 - #05 · sonnet→opus · shipped after 1 fix round (back to Home lost its place) · 03:15
+- #17 · opus (directly) · mechanical; the Excel reader part landed in #11 · 03:18
