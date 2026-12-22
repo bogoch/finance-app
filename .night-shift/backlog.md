@@ -15,7 +15,7 @@ value 1-5 · effort S/M/L · risk
 | 10 | Guided triage of everything in "other" | feature | 4 | M | low | building |
 | 11 | Bank file: reminder when old, shortcut from income card, settings order | design | 4 | S | low | done |
 | 12 | Renaming a category keeps its transactions | bug | 3 | M | med | done |
-| 13 | Budget per category | feature | 4 | M | low | building |
+| 13 | Budget per category | feature | 4 | M | low | done |
 | 14 | "New since you last opened" card | feature | 4 | S | low | building |
 | 15 | Desktop layout: two columns in months and settings | design | 2 | M | med | |
 | 16 | "Not a subscription": hide a wrong recurring detection | feature | 3 | S | low | building |
