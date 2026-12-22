@@ -44,6 +44,9 @@ export function bankAsOf(txs: Tx[], today: string): string | null {
   return upTo(txs, today).reduce<string | null>((d, t) => (t.source === 'bank' && (!d || t.date > d) ? t.date : d), null)
 }
 
+/** The bank file is so old that nothing can be claimed from it, neither charges nor income. */
+export const bankIsStale = (asOf: string, today: string) => daysBetween(asOf, today) > BANK_STALE_DAYS
+
 function nextDate(last: string, day: number): string {
   const m = addMonths(monthKey(last), 1)
   return `${m}-${String(Math.min(day, daysInMonth(m))).padStart(2, '0')}`
@@ -90,7 +93,7 @@ export function findRecurring(all: Tx[], today: string): Recurring[] {
     const asOf = last.source === 'bank' && bankDate ? bankDate : today
     const overdue = next < asOf && daysBetween(next, asOf) <= LATE_DAYS
     const coming = daysBetween(last.date, asOf) <= 40 || overdue
-    const unknown = coming && daysBetween(asOf, today) > BANK_STALE_DAYS
+    const unknown = coming && bankIsStale(asOf, today)
     let assumed = false
     // Dates the bank file doesn't reach yet were probably charged: wait for the first one from today on.
     // One missing inside the file can still come for 10 days, like a card charge.
