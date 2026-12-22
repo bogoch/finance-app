@@ -33,19 +33,24 @@ const savePending = (p: Pending | null) => (p ? localStorage.setItem(RUN_KEY, JS
 async function gh(path: string, init: RequestInit = {}) {
   const token = getGhToken()
   if (!token) throw new Error('לא הוגדר טוקן של GitHub.')
+  const timedOut = 'GitHub לא הגיב בזמן. נסה שוב.'
   let res: Response
   try {
     res = await fetch(API + path, {
       ...init,
+      signal: AbortSignal.timeout(45_000),
       headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(init.headers ?? {}) },
     })
-  } catch {
-    throw new Error('אין חיבור ל-GitHub. בדוק חיבור לאינטרנט.')
+  } catch (e) {
+    throw new Error((e as Error).name === 'TimeoutError' ? timedOut : 'אין חיבור ל-GitHub. בדוק חיבור לאינטרנט.')
   }
   if (res.status === 401) throw new Error('הטוקן של GitHub לא תקף או שפג תוקפו. צריך ליצור חדש בהגדרות.')
   if (res.status === 403 || res.status === 404) throw new Error('לטוקן אין הרשאה להפעיל את הסריקה. ודא שבחרת את ה-repo ונתת Actions: Read and write.')
   if (!res.ok) throw new Error(`GitHub החזיר שגיאה (${res.status}).`)
-  return res.status === 204 ? null : res.json()
+  if (res.status === 204) return null
+  return res.json().catch((e: Error) => {
+    throw e.name === 'TimeoutError' ? new Error(timedOut) : e
+  })
 }
 
 const toRun = (r: any): Run => ({ id: r.id, status: r.status, conclusion: r.conclusion, url: r.html_url, started: r.run_started_at ?? r.created_at })

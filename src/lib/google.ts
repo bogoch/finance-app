@@ -109,18 +109,24 @@ export function signOut() {
   if (t && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(t, () => {})
 }
 
+// A request that never answers would hold up every later write, so it is cut off (the reply body included).
+const onTimeout = (e: unknown): never => {
+  throw (e as Error).name === 'TimeoutError' ? new Error('הגיליון לא הגיב בזמן. נסה שוב.') : e
+}
+
 async function api(token: string, path: string, init?: RequestInit) {
   const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${path}`, {
     ...init,
+    signal: AbortSignal.timeout(45_000),
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-  })
+  }).catch(onTimeout)
   if (res.status === 401) {
     localStorage.removeItem(TOKEN_KEY)
     throw new AuthError('צריך להתחבר שוב.')
   }
   if (res.status === 403 || res.status === 404) throw new Error('אין גישה לגיליון. בדוק שהקישור נכון ושאתה מחובר עם החשבון שבבעלותו הגיליון.')
   if (!res.ok) throw new Error(`שגיאה בקריאה מהגיליון (${res.status}). נסה שוב.`)
-  return res.json()
+  return res.json().catch(onTimeout)
 }
 
 export async function batchGet(token: string, sheetId: string, ranges: string[]): Promise<Record<string, unknown[][]>> {
@@ -135,12 +141,18 @@ export async function batchGet(token: string, sheetId: string, ranges: string[])
   return out
 }
 
+/** Makes sure one of the app's own small tabs exists and has its header row. */
 export async function ensureTab(token: string, sheetId: string, title: string, header: string[]) {
   const exists = async () => {
     const meta = await api(token, `${sheetId}?fields=sheets.properties.title`)
     return meta.sheets.some((s: any) => s.properties.title === title)
   }
-  if (await exists()) return
+  if (await exists()) {
+    // Created earlier but the header was never written: without it the first row would be taken for the header.
+    const { values } = await api(token, `${sheetId}/values/${encodeURIComponent(`${title}!A:Z`)}`)
+    if (!values?.length) await append(token, sheetId, title, [header])
+    return
+  }
   try {
     await api(token, `${sheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: [{ addSheet: { properties: { title } } }] }) })
   } catch (e) {

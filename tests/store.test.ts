@@ -2,6 +2,7 @@ import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveRule, saveSettings } from '../src/lib/store.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
+import { startScrape } from '../src/lib/github.ts'
 import { DEFAULT_SETTINGS } from '../src/lib/model.ts'
 
 // A tiny in-memory Google Sheet behind fetch. `before` runs ahead of each reply and may delay or fail it.
@@ -11,7 +12,10 @@ const mem = new Map<string, string>()
 Object.defineProperty(globalThis, 'localStorage', {
   value: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) },
 })
-globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+// Like the real one: a request whose signal aborts is rejected with the signal's reason.
+globalThis.fetch = ((url: string, init: RequestInit = {}) =>
+  Promise.race([answer(url, init), new Promise((_, no) => init.signal?.addEventListener('abort', () => no(init.signal!.reason)))])) as typeof fetch
+async function answer(url: string, init: RequestInit) {
   const u = new URL(url)
   const path = decodeURIComponent(u.pathname.replace('/v4/spreadsheets/ID', ''))
   const method = init.method ?? 'GET'
@@ -27,11 +31,12 @@ globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
   } else if (path.endsWith(':batchGet')) out = { valueRanges: u.searchParams.getAll('ranges').map((r) => ({ values: structuredClone(sheet[r.split('!')[0]]) })) }
   else if (path.endsWith(':append')) sheet[tab].push(...body.values)
   else if (path.endsWith(':clear')) sheet[tab].splice(Number(path.match(/!A(\d+)/)![1]) - 1)
+  else if (method === 'GET') out = sheet[tab].length ? { values: sheet[tab] } : {}
   else if (method === 'PUT') body.values.forEach((r: unknown[], i: number) => (sheet[tab][i] = r))
   const reply = JSON.stringify(out)
   await before(method, path)
   return new Response(reply)
-}) as typeof fetch
+}
 
 const HEADER = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
 const tick = (ms = 5) => new Promise<void>((r) => setTimeout(r, ms))
@@ -155,4 +160,65 @@ test('saving settings fails without writing when the tab cannot be read again', 
   await assert.rejects(saveSettings('ID', d, { budget: 1 }))
   assert.deepEqual(writes, [])
   assert.deepEqual(sheet._settings[2], ['budget', 4000])
+})
+
+test('two quick renames keep their places, and renaming the same category twice keeps the last name', () => {
+  const merge = (now: string[], next: string[], shown: string[]) =>
+    JSON.parse(String(mergeSettings([['key', 'value'], ['categories', JSON.stringify(now)]], { categories: next }, shown).find((r) => r[0] === 'categories')![1]))
+  const shown = ['א', 'ב', 'ג', 'אחר']
+  assert.deepEqual(merge(['א1', 'ב', 'ג', 'אחר'], ['א', 'ב1', 'ג', 'אחר'], shown), ['א1', 'ב1', 'ג', 'אחר'])
+  assert.deepEqual(merge(['א1', 'ב', 'ג', 'אחר'], ['א2', 'ב', 'ג', 'אחר'], shown), ['א2', 'ב', 'ג', 'אחר'])
+})
+
+test('a request that never answers times out, and later writes go through', async (t) => {
+  const d = await load('ID')
+  const asked: number[] = []
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    asked.push(ms)
+    const c = new AbortController()
+    setTimeout(() => c.abort(new DOMException('timeout', 'TimeoutError')), 20)
+    return c.signal
+  })
+  let hang = true
+  before = () => {
+    if (!hang) return
+    hang = false // only one request hangs
+    return new Promise(() => {})
+  }
+  const stuck = dismiss('ID', d, 'a')
+  const next = dismiss('ID', d, 'b')
+  await assert.rejects(stuck, /הגיליון לא הגיב בזמן/)
+  assert.deepEqual((await next).dismissed, ['b'])
+  assert.ok(asked.every((ms) => ms === 45_000))
+  hang = true
+  mem.set('fa.ghToken', 'fake')
+  await assert.rejects(startScrape(), /GitHub לא הגיב בזמן/)
+  mem.delete('fa.ghToken')
+})
+
+test('a slow older refresh does not overwrite a newer one', async () => {
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  let first = true
+  before = (_, path) => {
+    if (!path.endsWith(':batchGet') || !first) return
+    first = false
+    return held
+  }
+  const old = load('ID')
+  await tick()
+  sheet._moneyman.push(['01/12/2026', -5])
+  assert.equal((await load('ID')).rows.length, 2)
+  release()
+  assert.equal((await old).rows.length, 2)
+  assert.equal(cached()!.rows.length, 2)
+})
+
+test('a tab left without a header gets one before the first row', async () => {
+  const d = await load('ID')
+  sheet._dismissed = []
+  await dismiss('ID', d, 'a')
+  await dismiss('ID', d, 'b')
+  assert.deepEqual(sheet._dismissed, [['alert'], ['a'], ['b']])
+  assert.deepEqual((await load('ID')).dismissed, ['a', 'b'])
 })

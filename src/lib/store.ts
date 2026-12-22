@@ -104,12 +104,19 @@ async function read(sheetId: string): Promise<Data> {
   }
 }
 
-/** Reads the sheet. A read that overlapped a write may hold old values, so it is repeated after the write. */
+let reads = 0
+let newest = 0 // number of the latest-started read that was kept
+
+/** Reads the sheet. A read that overlapped a write, or was overtaken by a newer read, may hold old values and is repeated. */
 export async function load(sheetId: string): Promise<Data> {
   if (!queued) {
     const before = jobs
+    const n = ++reads
     const d = await read(sheetId)
-    if (jobs === before) return commit(d)
+    if (jobs === before && n > newest) {
+      newest = n
+      return commit(d)
+    }
   }
   return enqueue(async () => commit(await read(sheetId)))
 }
@@ -147,6 +154,12 @@ export const saveRule = (sheetId: string, d: Data, merchant: string, category: s
 export const deleteRule = (sheetId: string, d: Data, merchant: string): Promise<Data> =>
   writeRules(sheetId, d, (rules) => rules.filter(([m]) => m !== merchant))
 
+/** Categories that were renamed in place between two versions of the list: old name to new name. */
+function renames(from: string[], to: string[]): Map<string, string> {
+  if (from.length !== to.length) return new Map()
+  return new Map(from.flatMap((c, i): [string, string][] => (!to.includes(c) && !from.includes(to[i]) ? [[c, to[i]]] : [])))
+}
+
 /**
  * New content for the _settings tab: the changed keys are updated in place, every other row stays as it is.
  * shownCategories is the list the user edited; categories added or removed in the sheet since then are kept that way.
@@ -155,8 +168,13 @@ export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shown
   const now = parseSettings(rows)
   const next = { ...now, ...patch }
   if (patch.categories) {
-    const list = patch.categories.filter((c) => now.categories.includes(c) || !shownCategories.includes(c))
-    const added = now.categories.filter((c) => !shownCategories.includes(c) && !list.includes(c))
+    const theirs = renames(shownCategories, now.categories)
+    const mine = renames(shownCategories, patch.categories)
+    const list = [...new Set(patch.categories.map((c) => theirs.get(c) ?? c))]
+      .filter((c) => now.categories.includes(c) || !shownCategories.includes(c))
+    // Renamed again before the first rename was saved: the last name wins.
+    const replaced = [...mine.keys()].map((c) => theirs.get(c))
+    const added = now.categories.filter((c) => !shownCategories.includes(c) && !list.includes(c) && !replaced.includes(c))
     const at = list.indexOf(OTHER)
     list.splice(at < 0 ? list.length : at, 0, ...added)
     next.categories = list
