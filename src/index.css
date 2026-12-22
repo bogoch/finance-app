@@ -121,6 +121,8 @@ h1, h2, h3, p { margin: 0; }
 .form-inline .field { flex: 1; }
 .file-btn { position: relative; margin-block-start: 12px; }
 .file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.file-btn:has(input:disabled) { opacity: 0.5; }
+.file-btn input:disabled { cursor: default; }
 
 /* Center screens */
 .center-screen { min-block-size: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; max-inline-size: 440px; margin-inline: auto; }
