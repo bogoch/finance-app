@@ -16,7 +16,7 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
 
   const save = (next: Partial<Settings>) =>
     ctx.run(async () => {
-      ctx.setData(await saveSettings(ctx.sheetId, ctx.data, { ...s, ...next }))
+      ctx.setData(await saveSettings(ctx.sheetId, ctx.data, next))
       setMsg('נשמר')
       setTimeout(() => setMsg(null), 1500)
     })
@@ -26,16 +26,20 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const used = new Map<string, number>()
   for (const t of txs) used.set(t.category, (used.get(t.category) ?? 0) + 1)
 
-  const upload = (file: File) =>
-    ctx.run(async () => {
+  const [uploading, setUploading] = useState(false)
+  const upload = async (file: File) => {
+    setUploading(true)
+    await ctx.run(async () => {
       setMsg(null)
       const rows = (await readSheet(file)) as unknown[][]
       const parsed = parseBankSheet(rows)
       if (!parsed.length) throw new Error('לא מצאתי תנועות בקובץ.')
-      const { data, added, skipped } = await addBankRows(ctx.sheetId, ctx.data, toSheetRows(parsed, new Date().toISOString().slice(0, 10)))
+      const { data, added, skipped } = await addBankRows(ctx.sheetId, toSheetRows(parsed, new Date().toISOString().slice(0, 10)))
       ctx.setData(data)
       setMsg(`נוספו ${added} תנועות בנק${skipped ? ` (${skipped} כבר היו בגיליון)` : ''}.`)
     })
+    setUploading(false)
+  }
 
   return (
     <div class="stack settings">
@@ -72,9 +76,9 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         <p class="muted small">
           באתר אוצר החייל: עובר ושב ← תנועות בחשבון ← ייצוא ל-Excel. תנועות שכבר הועלו לא יוכפלו. חיובי כרטיסי אשראי מהבנק מסומנים "חיוב כרטיס" ולא נספרים פעמיים.
         </p>
-        <label class="btn primary file-btn">
-          <Icon name="upload" size={18} /> בחירת קובץ Excel
-          <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => {
+        <label class="btn primary file-btn" aria-busy={uploading}>
+          <Icon name="upload" size={18} /> {uploading ? 'מעלה...' : 'בחירת קובץ Excel'}
+          <input type="file" disabled={uploading} accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => {
             const f = (e.target as HTMLInputElement).files?.[0]
             if (f) upload(f)
             ;(e.target as HTMLInputElement).value = ''

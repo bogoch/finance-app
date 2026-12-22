@@ -31,6 +31,7 @@ export function App() {
   const [needAuth, setNeedAuth] = useState(!storedToken())
   const [txQuery, setTxQuery] = useState('')
   const [txMonth, setTxMonth] = useState('')
+  const running = useRef(0)
   const busyRef = useRef(false)
   busyRef.current = busy
   const dataRef = useRef(data)
@@ -52,6 +53,7 @@ export function App() {
   }, [])
 
   const run = async (fn: () => Promise<void>) => {
+    running.current++
     setBusy(true)
     setError(null)
     try {
@@ -60,7 +62,7 @@ export function App() {
       if (e instanceof AuthError) setNeedAuth(true)
       setError((e as Error).message)
     } finally {
-      setBusy(false)
+      if (--running.current === 0) setBusy(false)
     }
   }
 

@@ -136,9 +136,18 @@ export async function batchGet(token: string, sheetId: string, ranges: string[])
 }
 
 export async function ensureTab(token: string, sheetId: string, title: string, header: string[]) {
-  const meta = await api(token, `${sheetId}?fields=sheets.properties.title`)
-  if (meta.sheets.some((s: any) => s.properties.title === title)) return
-  await api(token, `${sheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: [{ addSheet: { properties: { title } } }] }) })
+  const exists = async () => {
+    const meta = await api(token, `${sheetId}?fields=sheets.properties.title`)
+    return meta.sheets.some((s: any) => s.properties.title === title)
+  }
+  if (await exists()) return
+  try {
+    await api(token, `${sheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: [{ addSheet: { properties: { title } } }] }) })
+  } catch (e) {
+    // Another device may have created it in the meantime.
+    if (await exists()) return
+    throw e
+  }
   await append(token, sheetId, title, [header])
 }
 
