@@ -1,6 +1,8 @@
 // Registers the service worker and offers new versions. The app never reloads by itself:
 // a new version waits in the background until the user taps the bar or closes the app.
 
+import { writesDone } from './store.ts'
+
 const CHECK_EVERY = 30 * 60_000
 
 /** Scripts and styles this page was opened with: they identify its version. */
@@ -26,9 +28,10 @@ export async function startUpdates() {
   document.body.append(status)
 
   let reloading = false
-  const reload = () => {
+  const reload = async () => {
     if (reloading) return
     reloading = true
+    await writesDone()
     location.reload()
   }
 
@@ -52,13 +55,15 @@ export async function startUpdates() {
     const button = document.createElement('button')
     button.className = 'btn primary'
     button.textContent = 'רענון'
-    button.addEventListener('click', () => {
+    addEventListener('click', (e) => {
+      if (e.target !== button) return
+      e.stopPropagation()
       tapped = true
       button.disabled = true
       if (!reg.waiting) return reload()
       reg.waiting.postMessage({ type: 'SKIP_WAITING' })
       setTimeout(reload, 4000) // the switch normally takes a moment; don't leave the tap hanging
-    })
+    }, true)
     bar.append(text, button)
     status.append(bar)
   }

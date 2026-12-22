@@ -279,6 +279,7 @@ body.sheet-open { overflow: hidden; }
 .toast button { flex: none; min-block-size: 44px; color: inherit; }
 .low-toast button { min-inline-size: 44px; padding: 0 8px; border: 0; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 @media (min-width: 760px) { .low-toast { inset-block-end: 96px; } }
+body:has(.update-bar) .low-toast { inset-block-end: calc(env(safe-area-inset-bottom) + 144px); }
 @media (max-width: 759px) { .form-inline { flex-direction: column; align-items: stretch; } }
 
 /* Recurring */
