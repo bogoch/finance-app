@@ -7,7 +7,7 @@ import { Months } from './screens/Months.tsx'
 import { SettingsScreen } from './screens/Settings.tsx'
 import { Recurring } from './screens/Recurring.tsx'
 import { Forward } from './screens/Forward.tsx'
-import { Icon, skipDeadSheetEntry } from './ui.tsx'
+import { errorText, Icon, skipDeadSheetEntry } from './ui.tsx'
 
 type Route = 'home' | 'tx' | 'months' | 'recurring' | 'forward' | 'settings'
 const routeFromHash = (): Route => {
@@ -87,8 +87,7 @@ export function App() {
       return true
     } catch (e) {
       if (e instanceof AuthError) setNeedAuth(true)
-      const { message } = e as Error
-      setError(message === 'Failed to fetch' ? 'אין חיבור לגיליון. בדוק את האינטרנט ונסה שוב.' : message)
+      setError(errorText(e))
       return false
     } finally {
       if (--running.current === 0) setBusy(false)

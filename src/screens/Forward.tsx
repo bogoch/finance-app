@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Tx } from '../lib/model.ts'
 import { forward, forwardMonths, roundEst, yearlySaving, type Forward as View, type ForwardMonth } from '../lib/forward.ts'
-import { Card, Icon, Money, monthName, todayIso } from '../ui.tsx'
+import { Card, Icon, Money, monthName, scrollToSection, todayIso } from '../ui.tsx'
 
 /** Switch between what is charged now and the months ahead. Both are the "קבועים" tab. */
 export function NowAhead({ ahead = false }: { ahead?: boolean }) {
@@ -268,7 +268,7 @@ function How({ view, months }: { view: View; months: ForwardMonth[] }) {
       <summary>איך זה מחושב, וכל המספרים</summary>
       <ul class="muted small">
         {view.basis === 'income' && <li>הכנסה: {view.incomeMonths.length > 2 ? 'החציון של' : 'לפי'} {monthList(view.incomeMonths)}{view.incomeMonths.length === 1 && ' בלבד, אז ההערכה גסה'}.</li>}
-        {view.basis === 'budget' && <li>{noIncome(view.bank)}. החישוב הוא מול התקציב החודשי. <a class="fw-link" href="#/settings">להעלאת קובץ בנק</a></li>}
+        {view.basis === 'budget' && <li>{noIncome(view.bank)}. החישוב הוא מול התקציב החודשי. <a class="fw-link" href="#/settings" onClick={() => scrollToSection('bank-upload')}>להעלאת קובץ בנק</a></li>}
         <li>שאר ההוצאות: מה שיצא חוץ מקבועים ותשלומים, {view.flexibleMonths.length > 1 ? 'החציון של' : 'לפי'} {monthList(view.flexibleMonths)}.</li>
         <li>החודש הנוכחי נספר כולו: מה שכבר ירד ועוד מה שצפוי עד סופו.</li>
         <li>הכול מעוגל, אז סכומים יכולים לא להתחבר בדיוק. זו הערכה, לא יתרה בבנק.</li>

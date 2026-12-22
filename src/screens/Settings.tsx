@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { readSheet } from 'read-excel-file/browser'
 import type { Ctx } from '../App.tsx'
-import { COMPANIES, OTHER, companyOf, displayName, quietAccounts, spend, upTo, parseRuleKey, type Settings, type Tx, categoryNameError, categoryResolver, cleanCategoryName, renameError } from '../lib/model.ts'
+import { COMPANIES, OTHER, companyOf, displayName, quietAccounts, spend, upTo, bankFreshness, parseRuleKey, type Settings, type Tx, categoryNameError, categoryResolver, cleanCategoryName, renameError } from '../lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
-import { Card, Icon, Total, catColor, since, todayIso } from '../ui.tsx'
+import { Card, Icon, Total, catColor, errorText, shortDate, since, todayIso } from '../ui.tsx'
+import { AuthError } from '../lib/google.ts'
 import { getGhToken, setGhToken, testToken } from '../lib/github.ts'
 
 export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
@@ -55,27 +55,10 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const used = new Map<string, number>()
   for (const t of txs) used.set(t.category, (used.get(t.category) ?? 0) + 1)
 
-  const [uploading, setUploading] = useState(false)
-  const upload = async (file: File) => {
-    setUploading(true)
-    await ctx.run(async () => {
-      setMsg(null)
-      const rows = (await readSheet(file)) as unknown[][]
-      const parsed = parseBankSheet(rows)
-      if (!parsed.length) throw new Error('לא מצאתי תנועות בקובץ.')
-      const { data, added, skipped } = await addBankRows(ctx.sheetId, toSheetRows(parsed, new Date().toISOString().slice(0, 10)))
-      ctx.setData(data)
-      setMsg(`נוספו ${added} תנועות בנק${skipped ? ` (${skipped} כבר היו בגיליון)` : ''}.`)
-    })
-    setUploading(false)
-  }
-
   return (
     <div class="stack settings">
       {msg && <p class="toast" role="status">{msg}</p>}
-      <InstallCard />
-      <AccountsCard txs={txs} lastRun={ctx.data.lastRun} />
-      <GitHubCard />
+      <BankCard ctx={ctx} txs={txs} />
 
       <div class="grid-2">
         <Card title="תקציב חודשי">
@@ -100,20 +83,6 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           </div>
         </Card>
       </div>
-
-      <Card title="העלאת קובץ בנק">
-        <p class="muted small">
-          באתר אוצר החייל: עובר ושב ← תנועות בחשבון ← ייצוא ל-Excel. תנועות שכבר הועלו לא יוכפלו. חיובי כרטיסי אשראי מהבנק מסומנים "חיוב כרטיס" ולא נספרים פעמיים.
-        </p>
-        <label class="btn primary file-btn" aria-busy={uploading}>
-          <Icon name="upload" size={18} /> {uploading ? 'מעלה...' : 'בחירת קובץ Excel'}
-          <input type="file" disabled={uploading} accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => {
-            const f = (e.target as HTMLInputElement).files?.[0]
-            if (f) upload(f)
-            ;(e.target as HTMLInputElement).value = ''
-          }} />
-        </label>
-      </Card>
 
       <Card title="קטגוריות">
         <ul class="cat-list" ref={catList}>
@@ -166,6 +135,10 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         </ul>
       </Card>
 
+      <AccountsCard txs={txs} lastRun={ctx.data.lastRun} />
+      <InstallCard />
+      <GitHubCard />
+
       <Card title="חשבון">
         <p class="muted small">{txs.length} עסקאות בגיליון · סך הכל הוצאות <Total value={Math.round(spend(upTo(txs, todayIso())))} /></p>
         <div class="action-row">
@@ -175,6 +148,63 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       </Card>
 
       <p class="muted small app-version" dir="ltr">v{__APP_VERSION__} · {__BUILD_DATE__}</p>
+    </div>
+  )
+}
+
+/** The monthly bank file: how far it reaches, and what the last upload did. */
+function BankCard({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
+  const [uploading, setUploading] = useState(false)
+  const [result, setResult] = useState<{ text?: string; error?: string }>({})
+  const bank = bankFreshness(txs, todayIso())
+  const alive = useRef(true)
+  useEffect(() => () => { alive.current = false }, [])
+
+  const upload = async (file: File) => {
+    setUploading(true)
+    setResult({})
+    await ctx.run(async () => {
+      try {
+        // Loaded only now: the Excel reader is a big part of the app and is needed once a month.
+        const { readSheet } = await import('read-excel-file/browser').catch(() => {
+          throw new Error('לא הצלחתי לטעון את קורא קבצי ה-Excel. בדוק את החיבור לאינטרנט, סגור ופתח את האפליקציה ונסה שוב.')
+        })
+        const rows = (await readSheet(file)) as unknown[][]
+        const parsed = parseBankSheet(rows)
+        if (!parsed.length) throw new Error('לא מצאתי תנועות בקובץ.')
+        const { data, added, skipped } = await addBankRows(ctx.sheetId, toSheetRows(parsed, new Date().toISOString().slice(0, 10)))
+        ctx.setData(data)
+        const dates = parsed.map((r) => r.date).sort()
+        const news = added === 1 ? 'נוספה תנועה אחת' : `נוספו ${added} תנועות`
+        const old = !skipped ? '' : skipped === 1 ? ', אחת כבר הייתה בגיליון' : `, ${skipped} כבר היו בגיליון`
+        setResult({ text: `${news}${old}. בקובץ: ${shortDate(dates[0])} עד ${shortDate(dates[dates.length - 1])}.` })
+      } catch (e) {
+        // The app reports it instead: with the sign-in button, or on whichever screen is open now.
+        if (e instanceof AuthError || !alive.current) throw e
+        setResult({ error: errorText(e) })
+      }
+    })
+    setUploading(false)
+  }
+
+  return (
+    <div id="bank-upload">
+      <Card title="העלאת קובץ בנק">
+        <p>{bank ? `הנתונים מהבנק: עד ${shortDate(bank.last)} (${bank.count} תנועות)` : 'עוד לא הועלה קובץ מהבנק.'}</p>
+        <p class="muted small">
+          באתר אוצר החייל: עובר ושב ← תנועות בחשבון ← ייצוא ל-Excel. תנועות שכבר הועלו לא יוכפלו. חיובי כרטיסי אשראי מהבנק מסומנים "חיוב כרטיס" ולא נספרים פעמיים.
+        </p>
+        <label class="btn primary file-btn" aria-busy={uploading}>
+          <Icon name="upload" size={18} /> {uploading ? 'מעלה...' : 'בחירת קובץ Excel'}
+          <input type="file" disabled={uploading} accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => {
+            const f = (e.target as HTMLInputElement).files?.[0]
+            if (f) upload(f)
+            ;(e.target as HTMLInputElement).value = ''
+          }} />
+        </label>
+        <div role="status">{result.text && <p class="upload-result">{result.text}</p>}</div>
+        {result.error && <p class="upload-result error" role="alert">{result.error}</p>}
+      </Card>
     </div>
   )
 }
@@ -307,34 +337,38 @@ function GitHubCard() {
   }
 
   return (
-    <Card title="כפתור עדכן עכשיו">
-      <div id="update-now" />
-      {has ? (
-        <>
-          <p class="muted small">מחובר ל-GitHub. הטוקן שמור רק בדפדפן הזה ויכול רק להפעיל את הסריקה.</p>
-          <div class="action-row">
-            <button class="btn danger" onClick={() => { setGhToken(null); setHas(false); setState({}) }}>הסרת הטוקן</button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p class="muted small">כדי שהאפליקציה תוכל להפעיל סריקה, צריך פעם אחת טוקן מוגבל מ-GitHub. הוא נשמר רק בטלפון הזה.</p>
-          <ol class="steps small">
-            <li><a href={NEW_TOKEN_URL} target="_blank" rel="noopener">פתח את דף יצירת הטוקן ב-GitHub</a> (השם וההרשאה כבר ממולאים).</li>
-            <li>ב-Repository access בחר <b>Only select repositories</b> ואז <bdi>Finance-manager</bdi>.</li>
-            <li>ודא שב-Permissions מופיע <bdi>Actions: Read and write</bdi> ושום דבר אחר.</li>
-            <li>לחץ Generate token, העתק, והדבק כאן.</li>
-          </ol>
-          <div class="form-inline">
-            <label class="field">
-              <span>טוקן</span>
-              <input class="token-input" dir="ltr" type="password" autocomplete="off" placeholder="github_pat_..." value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} />
-            </label>
-            <button class="btn primary" disabled={!value.trim() || state.busy} onClick={save}>{state.busy ? 'בודק...' : 'שמירה'}</button>
-          </div>
-        </>
-      )}
-      {state.msg && <p class={`small ${state.err ? 'error' : 'muted'}`} role="status">{state.msg}</p>}
-    </Card>
+    <div id="update-now">
+      <Card title="כפתור עדכן עכשיו">
+        {has ? (
+          <>
+            <p class="muted small">מחובר ל-GitHub. הטוקן שמור רק בדפדפן הזה ויכול רק להפעיל את הסריקה.</p>
+            <div class="action-row">
+              <button class="btn danger" onClick={() => { setGhToken(null); setHas(false); setState({}) }}>הסרת הטוקן</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p class="muted small">כדי שהאפליקציה תוכל להפעיל סריקה, צריך פעם אחת טוקן מוגבל מ-GitHub. הוא נשמר רק בטלפון הזה.</p>
+            <details class="setup">
+              <summary>איך מחברים (פעם אחת)</summary>
+              <ol class="steps small">
+                <li><a href={NEW_TOKEN_URL} target="_blank" rel="noopener">פתח את דף יצירת הטוקן ב-GitHub</a> (השם וההרשאה כבר ממולאים).</li>
+                <li>ב-Repository access בחר <b>Only select repositories</b> ואז <bdi>Finance-manager</bdi>.</li>
+                <li>ודא שב-Permissions מופיע <bdi>Actions: Read and write</bdi> ושום דבר אחר.</li>
+                <li>לחץ Generate token, העתק, והדבק כאן.</li>
+              </ol>
+              <div class="form-inline">
+                <label class="field">
+                  <span>טוקן</span>
+                  <input class="token-input" dir="ltr" type="password" autocomplete="off" placeholder="github_pat_..." value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} />
+                </label>
+                <button class="btn primary" disabled={!value.trim() || state.busy} onClick={save}>{state.busy ? 'בודק...' : 'שמירה'}</button>
+              </div>
+            </details>
+          </>
+        )}
+        {state.msg && <p class={`small ${state.err ? 'error' : 'muted'}`} role="status">{state.msg}</p>}
+      </Card>
+    </div>
   )
 }

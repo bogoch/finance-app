@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
 import { checkRun, getGhToken, pendingRun, startScrape, forgetRun, nextAuto } from '../lib/github.ts'
 import { load } from '../lib/store.ts'
-import { Icon } from '../ui.tsx'
+import { Icon, scrollToSection } from '../ui.tsx'
 
 // 'unloaded': the scrape succeeded but reading the new data from the sheet failed.
 type Phase = 'idle' | 'starting' | 'running' | 'done' | 'error' | 'unloaded'
@@ -109,7 +109,7 @@ export function UpdateNow({ ctx }: { ctx: Ctx }) {
     if (starting) return
     if (!getGhToken()) {
       ctx.go('settings')
-      setTimeout(() => document.getElementById('update-now')?.scrollIntoView({ behavior: 'smooth' }), 100)
+      scrollToSection('update-now')
       return
     }
     if (pendingRun()) return follow() // still running at GitHub: don't start another
