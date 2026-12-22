@@ -19,6 +19,7 @@ export type Settings = {
   budget: number | null
   alertThreshold: number
   categories: string[]
+  aliases: Record<string, string> // renamed categories: old name to new name
 }
 
 // Categories that are not spending: excluded from totals and charts.
@@ -47,6 +48,45 @@ export const DEFAULT_SETTINGS: Settings = {
   budget: null,
   alertThreshold: 500,
   categories: DEFAULT_CATEGORIES,
+  aliases: {},
+}
+
+/**
+ * Turns the category a rule or keyword gives into one the user has now. The list wins; a name that
+ * is not in it follows the renames; one that leads nowhere (deleted, or a newer built-in) is "other".
+ */
+export function categoryResolver(s: Settings): (category: string) => string {
+  const known = new Set([...s.categories, ...NON_SPENDING])
+  const aliases = new Map(Object.entries(s.aliases ?? {})) // a cache from an older version has none
+  return (category) => {
+    const seen = new Set<string>()
+    let c: string | undefined = category
+    while (c !== undefined && !known.has(c)) {
+      if (seen.has(c)) return OTHER
+      seen.add(c)
+      c = aliases.get(c)
+    }
+    return c ?? OTHER
+  }
+}
+
+export const cleanCategoryName = (name: string) => name.trim().replace(/\s+/g, ' ')
+
+/** Why a name can't be used for a category (`own` is its current name when renaming), or null. */
+export function categoryNameError(name: string, categories: string[], own?: string): string | null {
+  const n = cleanCategoryName(name)
+  if (!n) return 'צריך לכתוב שם.'
+  if (n === own) return null
+  if (n === OTHER || NON_SPENDING.has(n)) return `השם "${n}" שמור לאפליקציה.`
+  return categories.includes(n) ? 'כבר יש קטגוריה בשם הזה.' : null
+}
+
+/** Same for a rename, which also can't take a name whose transactions now belong to another category. */
+export function renameError(name: string, s: Settings, own: string): string | null {
+  const error = categoryNameError(name, s.categories, own)
+  if (error) return error
+  const owner = categoryResolver(s)(cleanCategoryName(name))
+  return owner !== OTHER && owner !== own ? `השם הזה היה של "${owner}". בחר שם אחר.` : null
 }
 
 // Built-in keyword rules, checked after the user's own rules.
@@ -447,7 +487,7 @@ export function insights(all: Tx[], today: string): Insight[] {
   return out
 }
 
-export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: string; date: string }
+export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: string; date: string; txId: string }
 
 export const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
 
@@ -573,7 +613,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
     const list = same.filter((t, i) => same.some((o, j) => j !== i && (t.time === null || o.time === null || Math.abs(t.time - o.time) <= 600_000)))
     if (list.length > 1 && -list[0].amount >= 20) {
       const t = list[0]
-      alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${displayName(t.description)} באותו יום` })
+      alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, txId: t.id, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${displayName(t.description)} באותו יום` })
     }
   }
 
@@ -585,7 +625,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
       (o) => o.merchant === t.merchant && o.date < t.date && daysBetween(o.date, t.date) >= 7 && daysBetween(o.date, t.date) <= 70 && Math.abs(o.amount - t.amount) <= -t.amount * 0.15,
     )
     if (-t.amount >= threshold && daysBetween(t.date, today) <= 30 && !regular) {
-      alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${displayName(t.description)}` })
+      alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, txId: t.id, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${displayName(t.description)}` })
     }
   }
 
@@ -610,7 +650,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
     if (daySpread(run.map((t) => Number(t.date.slice(8, 10)))) > 6) continue
     const prev = before[before.length - 1]
     if (-b.amount >= hi * 1.05 && -b.amount - hi >= 3) {
-      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, text: `המנוי ב-${displayName(b.description)} התייקר: ₪${fmt(-prev.amount)} ← ₪${fmt(-b.amount)}` })
+      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, txId: b.id, text: `מנוי התייקר: ₪${fmt(-prev.amount)} ← ₪${fmt(-b.amount)} ב-${displayName(b.description)}` })
     }
   }
   return alerts.sort((x, y) => (x.date < y.date ? 1 : -1))
