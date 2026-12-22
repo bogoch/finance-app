@@ -1,18 +1,19 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, type Tx } from '../lib/model.ts'
-import { findRecurring } from '../lib/recurring.ts'
+import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, explainChange, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Driver, type Tx, quietAccounts, quietLines, bankFreshness, categoryLines } from '../lib/model.ts'
+import { expectedCharges, findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
-import { Card, Icon, Money, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
-import { TxRow, TxSheet } from './Transactions.tsx'
+import { Card, Icon, Money, Total, catColor, monthName, shortDate, since, todayIso, scrollToSection } from '../ui.tsx'
+import { TxRow, TxSheet, merchantQuery } from './Transactions.tsx'
 import { UpdateNow } from './UpdateNow.tsx'
+import { WhatsNew } from './WhatsNew.tsx'
 
 export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const today = todayIso()
   const { settings, dismissed, lastRun } = ctx.data
   const mtd = useMemo(() => monthToDate(txs, today), [txs, today])
-  const cats = useMemo(() => byCategory(mtd.thisMonth), [mtd])
+  const { budgeted, rest: cats } = useMemo(() => categoryLines(mtd.thisMonth, settings.categoryBudgets), [mtd, settings.categoryBudgets])
   const alerts = useMemo(
     () => findAlerts(txs, today, settings.alertThreshold).filter((a) => !dismissed.includes(a.id)),
     [txs, today, settings.alertThreshold, dismissed],
@@ -25,36 +26,59 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     () => ({ now: cumulative(txs, cur, day), prev: cumulative(txs, prevKey, daysInMonth(prevKey)) }),
     [txs, cur, day, prevKey],
   )
-  const projected = useMemo(() => forecast(txs, today), [txs, today])
+  const recurring = useMemo(() => findRecurring(txs, today), [txs, today])
+  const upcoming = useMemo(() => expectedCharges(recurring, today), [recurring, today])
+  const projected = useMemo(() => forecast(txs, today, upcoming), [txs, today, upcoming])
   const prevCats = useMemo(() => {
     const m = new Map<string, number>()
     for (const c of byCategory(txs.filter((t) => monthKey(t.date) === prevKey && Number(t.date.slice(8, 10)) <= day))) m.set(c.category, c.total)
     return m
   }, [txs, prevKey, day])
-  const upcoming = useMemo(
-    () => findRecurring(txs, today).filter((r) => r.active && r.next > today && monthKey(r.next) === cur).sort((a, b) => (a.next < b.next ? -1 : 1)),
-    [txs, today, cur],
+  const drivers = useMemo(
+    () => explainChange(txs, today, new Set(recurring.filter((r) => r.active).map((r) => r.merchant))),
+    [txs, today, recurring],
   )
+  const nextCharge = upcoming.find((r) => r.next >= today)
+  const late = upcoming.filter((r) => r.late)
   const upcomingTotal = upcoming.reduce((s, r) => s + r.amount, 0)
   const wrap = useMemo(() => lastMonthSummary(txs, today), [txs, today])
   const facts = useMemo(() => insights(txs, today), [txs, today])
   const [open, setOpen] = useState<Tx | null>(null)
+  const [allAlerts, setAllAlerts] = useState(false)
+  const moreAlerts = alerts.length - 2
   const updated = since(lastRun)
+  const quiet = updated.stale ? [] : quietLines(quietAccounts(txs, today, lastRun))
+  const bank = bankFreshness(txs, today)
+  const showInSettings = (id: string) => (e: Event) => {
+    e.preventDefault()
+    ctx.go('settings')
+    scrollToSection(id)
+  }
+  const editBudgets = (e: Event) => {
+    e.preventDefault()
+    ctx.go('settings')
+    scrollToSection('categories')
+  }
   const max = Math.max(...cats.map((c) => c.total), 1)
   const budget = settings.budget
-  const pct = budget ? Math.min(mtd.now / budget, 1) : 0
+  const pct = budget ? Math.max(0, Math.min(mtd.now / budget, 1)) : 0
 
   return (
     <div class="stack">
       {alerts.length > 0 && (
         <section class="alerts" aria-label="התראות">
-          {alerts.slice(0, 4).map((a) => (
-            <div class="alert-item">
+          {(allAlerts ? alerts : alerts.slice(0, 2)).map((a) => (
+            <div class="alert-item" key={a.id}>
               <Icon name="alert" size={20} />
-              <span>{a.text}</span>
+              <button class="alert-text" onClick={() => setOpen(txs.find((t) => t.id === a.txId) ?? null)}><span>{a.text}</span></button>
               <button class="btn small ghost" onClick={() => ctx.run(async () => ctx.setData(await dismiss(ctx.sheetId, ctx.data, a.id)))}>ראיתי</button>
             </div>
           ))}
+          {moreAlerts > 0 && (
+            <button class="btn link alerts-more" aria-expanded={allAlerts} onClick={() => setAllAlerts(!allAlerts)}>
+              {allAlerts ? 'פחות התראות' : moreAlerts === 1 ? 'עוד התראה אחת' : `עוד ${moreAlerts} התראות`}
+            </button>
+          )}
         </section>
       )}
 
@@ -75,8 +99,13 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
 
       <section class="card hero">
         <p class="eyebrow">הוצאתי ב{monthName(today.slice(0, 7))} עד היום</p>
-        <p class="hero-amount"><Money value={mtd.now} /></p>
-        {mtd.change !== null ? (
+        <p class="hero-amount"><Total value={mtd.now} /></p>
+        {mtd.now < 0 ? (
+          <p class="delta down">
+            הזיכויים החודש גדולים מההוצאות
+            <span class="delta-sub">בחודש שעבר עד אותו יום: <Total value={mtd.before} /></span>
+          </p>
+        ) : mtd.change !== null ? (
           <p class={`delta ${mtd.change > 0 ? 'up' : 'down'}`}>
             <bdi dir="ltr">{Math.abs(Math.round(mtd.change * 100))}%</bdi> {mtd.change > 0 ? 'יותר' : 'פחות'} מבאותו זמן בחודש שעבר
             <span class="delta-sub">בחודש שעבר עד אותו יום: <Money value={mtd.before} /></span>
@@ -85,6 +114,31 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           <p class="delta muted">בחודש שעבר עד אותו יום עוד לא היו הוצאות</p>
         ) : (
           <p class="delta muted">אין נתונים להשוואה מהחודש שעבר</p>
+        )}
+        {drivers.length > 0 && (
+          <details class="why">
+            <summary>
+              <span class="why-title">למה {drivers[0].diff > 0 ? 'יותר' : 'פחות'}?</span>
+              <span class="why-top">{drivers[0].diff / (mtd.now - mtd.before) >= 0.5 ? 'בעיקר' : 'בין השאר'} <bdi>{drivers[0].name}</bdi></span>
+              <Icon name="chevron" size={18} />
+            </summary>
+            <ul>
+              {drivers.map((d) => (
+                <li>
+                  <button class="why-row" onClick={() => ctx.go('tx', merchantQuery(d.merchant))}>
+                    <span class="why-main">
+                      <span class="why-name"><bdi>{d.name}</bdi></span>
+                      {whyNote(d) && <span class="why-note">{whyNote(d)}</span>}
+                    </span>
+                    <span class="why-diff">
+                      {d.diff > 0 ? <Money value={Math.round(d.diff)} signed /> : <Money value={Math.round(-d.diff)} />}
+                      {d.diff < 0 && d.kind !== 'pending' && d.kind !== 'nodata' && ' פחות'}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {projected !== null && projected > 0 && (
           <p class="forecast">
@@ -96,12 +150,14 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           <div class="budget">
             <div class="bar"><div class={`fill ${mtd.now > budget ? 'over' : ''}`} style={{ inlineSize: `${pct * 100}%` }} /></div>
             <p class="muted small">
-              <Money value={mtd.now} /> מתוך תקציב של <Money value={budget} />
+              <Total value={mtd.now} /> מתוך תקציב של <Money value={budget} />
               {mtd.now <= budget ? <> · נשארו <Money value={budget - mtd.now} /></> : <> · חריגה של <Money value={mtd.now - budget} /></>}
             </p>
           </div>
         )}
       </section>
+
+      <WhatsNew txs={txs} loadedAt={ctx.data.loadedAt} today={today} cats={settings.categories} onOpen={setOpen} />
 
       <div class="grid-2 home-grid">
         {txs.length === 0 && (
@@ -114,14 +170,37 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           {upcoming.length > 0 && (
             <p class="muted small upcoming-note">
               עוד צפויים החודש {upcoming.length} חיובים קבועים, <Money value={Math.round(upcomingTotal)} /> בסך הכל
-              (הבא: <bdi>{upcoming[0].name}</bdi> ב-{shortDate(upcoming[0].next)}).{' '}
+              {nextCharge && <> (הבא: <bdi>{nextCharge.name}</bdi> ב-{shortDate(nextCharge.next)})</>}.{' '}
+              {late.map((r) => <><bdi>{r.name}</bdi> היה צפוי ב-{shortDate(r.next)}.{' '}</>)}
               <a href="#/recurring">לכל הקבועים</a>
             </p>
           )}
         </Card>}
 
-        <Card title="לפי קטגוריה" class="area-cats">
-          {cats.length === 0 && <p class="muted">אין עדיין הוצאות החודש.</p>}
+        <Card title="לפי קטגוריה" class="area-cats" action={txs.length > 0 && <a class="pill" href="#/settings" onClick={editBudgets}>{budgeted.length ? 'תקציבים' : 'הגדרת תקציב'}</a>}>
+          {cats.length + budgeted.length === 0 && <p class="muted">אין עדיין הוצאות החודש.</p>}
+          {budgeted.length > 0 && (
+            <>
+              {/* Two groups, because the bars mean different things: share of the budget here, size next to the biggest category below. */}
+              <div class="cat-group"><h3>מול התקציב</h3><span class="mark-key"><i />היום בחודש</span></div>
+              <ul class="cat-bars">
+                {budgeted.map((c) => (
+                  <li>
+                    <button class="cat-row budgeted" onClick={() => ctx.go('tx', c.category)}>
+                      <span class="cat-name"><i class="dot" style={{ background: catColor(c.category, settings.categories) }} />{c.category}</span>
+                      <span class="budget-val"><Total value={Math.round(c.spent)} /> מתוך <Money value={c.budget} /></span>
+                      <span class="bar">
+                        <span class={`fill ${c.over ? 'over' : ''}`} style={{ inlineSize: `${Math.max(0, Math.min(c.spent / c.budget, 1)) * 100}%`, background: c.over ? undefined : catColor(c.category, settings.categories) }} />
+                        <span class="month-mark" style={{ insetInlineStart: `min(${(day / days) * 100}%, 100% - 6px)` }} />
+                      </span>
+                      {c.over > 0 && <span class="over-note small"><Money value={c.over} /> מעל התקציב</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {cats.length > 0 && <div class="cat-group"><h3>בלי תקציב</h3></div>}
+            </>
+          )}
           <ul class="cat-bars">
             {cats.map((c) => (
               <li>
@@ -151,7 +230,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         <Card title="עסקאות אחרונות" class="area-recent" action={<a class="pill" href="#/tx">הכל</a>}>
           {txs.length === 0 && <p class="muted">אין עסקאות עדיין.</p>}
           <ul class="tx-list">
-            {txs.filter((t) => t.category !== CARD_PAYMENT).slice(0, 5).map((t) => <TxRow tx={t} cats={settings.categories} onClick={() => setOpen(t)} />)}
+            {upTo(txs, today).filter((t) => t.category !== CARD_PAYMENT).slice(0, 5).map((t) => <TxRow tx={t} cats={settings.categories} onClick={() => setOpen(t)} />)}
           </ul>
         </Card>
       </div>
@@ -162,9 +241,37 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         {updated.stale && <Icon name="alert" size={16} />} עודכן לאחרונה: {updated.text}
         {updated.stale && ' · ייתכן שהסריקה האוטומטית תקועה'}
       </p>
+      {quiet.length > 0 && (
+        <p class="quiet-note">
+          <a href="#/settings" onClick={showInSettings('accounts')}>
+            {quiet.map((q) => (
+              <span key={q.name}>
+                {q.whole ? 'כל כרטיסי' : 'כרטיס'} <bdi>{q.name}</bdi>: אין עסקאות כבר {q.days} יום. אולי הסריקה {q.whole ? 'שלהם' : 'שלו'} נתקעה.
+              </span>
+            ))}
+          </a>
+        </p>
+      )}
+      {bank?.stale && (
+        <p class="quiet-note bank-note">
+          <a href="#/settings" onClick={showInSettings('bank-upload')}>קובץ הבנק האחרון עד {shortDate(bank.last)}. להעלות חדש</a>
+        </p>
+      )}
       <UpdateNow ctx={ctx} />
     </div>
   )
+}
+
+function whyNote({ kind, diff }: Driver): string {
+  switch (kind) {
+    case 'new': return 'לא היה בחודש שעבר'
+    case 'gone': return 'לא היה החודש'
+    case 'later': return 'בחודש שעבר היה מאוחר יותר'
+    case 'pending': return 'עוד לא ירד החודש'
+    case 'nodata': return diff > 0 ? 'אין נתוני בנק מהחודש שעבר' : 'קובץ הבנק עוד לא מעודכן'
+    case 'refund': return diff > 0 ? 'בחודש שעבר היה זיכוי' : 'היה זיכוי החודש'
+    default: return ''
+  }
 }
 
 function CatDelta({ now, before }: { now: number; before: number }) {

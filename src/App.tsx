@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { signIn, signOut, storedToken, tokenMinutesLeft, hasHint, AuthError, parseSheetId } from './lib/google.ts'
-import { cached, getSheetId, setSheetId, clearAll, load, txsOf, type Data } from './lib/store.ts'
+import { cached, getSheetId, setSheetId, clearAll, load, saveRecurring, txsOf, withRecurring, type Data } from './lib/store.ts'
 import { Home } from './screens/Home.tsx'
 import { Transactions } from './screens/Transactions.tsx'
 import { Months } from './screens/Months.tsx'
 import { SettingsScreen } from './screens/Settings.tsx'
 import { Recurring } from './screens/Recurring.tsx'
-import { Icon } from './ui.tsx'
+import { errorText, Icon, skipDeadSheetEntry } from './ui.tsx'
 
 type Route = 'home' | 'tx' | 'months' | 'recurring' | 'settings'
 const routeFromHash = (): Route => {
@@ -14,11 +14,18 @@ const routeFromHash = (): Route => {
   return (['tx', 'months', 'recurring', 'settings'] as const).includes(h as any) ? (h as Route) : 'home'
 }
 
+/** A short message at the bottom. With undo it stays longer and offers "ביטול", then says `undone`. */
+export type Toast = { text: string; undo?: () => Promise<void>; undone?: string; busy?: boolean }
+
 export type Ctx = {
   sheetId: string
   data: Data
   setData: (d: Data) => void
-  run: (fn: () => Promise<void>) => Promise<void>
+  /** Runs a job and shows its error, if any. Resolves to whether it succeeded. */
+  run: (fn: () => Promise<void>) => Promise<boolean>
+  toast: (t: Toast | null | ((now: Toast | null) => Toast | null)) => void
+  /** Says whether a merchant is a monthly charge. Shows at once; goes back and throws if the save fails. */
+  setRecurring: (merchant: string, recurring: boolean) => Promise<void>
   go: (r: Route, query?: string, month?: string) => void
 }
 
@@ -28,9 +35,11 @@ export function App() {
   const [route, setRoute] = useState<Route>(routeFromHash())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [toast, setToast] = useState<Toast | null>(null)
   const [needAuth, setNeedAuth] = useState(!storedToken())
   const [txQuery, setTxQuery] = useState('')
   const [txMonth, setTxMonth] = useState('')
+  const running = useRef(0)
   const busyRef = useRef(false)
   busyRef.current = busy
   const dataRef = useRef(data)
@@ -48,19 +57,57 @@ export function App() {
       setRoute(routeFromHash())
     }
     addEventListener('hashchange', on)
-    return () => removeEventListener('hashchange', on)
+    addEventListener('popstate', skipDeadSheetEntry)
+    skipDeadSheetEntry()
+    return () => {
+      removeEventListener('hashchange', on)
+      removeEventListener('popstate', skipDeadSheetEntry)
+    }
   }, [])
 
+  useEffect(() => {
+    if (!toast || toast.busy) return
+    const t = setTimeout(() => setToast(null), toast.undo ? 6000 : 2500)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  const undo = async (t: Toast) => {
+    const busyToast = { text: 'מבטל...', busy: true }
+    setToast(busyToast)
+    const ok = await run(t.undo!)
+    // A newer message stays. After a failure the undo is offered again.
+    setToast((now) => (now === busyToast ? (ok ? { text: t.undone ?? 'הסיווג בוטל' } : { ...t }) : now))
+  }
+
   const run = async (fn: () => Promise<void>) => {
+    running.current++
     setBusy(true)
     setError(null)
     try {
       await fn()
+      return true
     } catch (e) {
       if (e instanceof AuthError) setNeedAuth(true)
-      setError((e as Error).message)
+      setError(errorText(e))
+      return false
     } finally {
-      setBusy(false)
+      if (--running.current === 0) setBusy(false)
+    }
+  }
+
+  // Choices still on their way to the sheet, on top of the saved data. Dropping one is the rollback.
+  const [pending, setPending] = useState<{ merchant: string; recurring: boolean }[]>([])
+  const shown = useMemo(
+    () => data && pending.length ? { ...data, settings: pending.reduce((s, p) => withRecurring(s, p.merchant, p.recurring), data.settings) } : data,
+    [data, pending],
+  )
+  const setRecurring = async (merchant: string, recurring: boolean) => {
+    const choice = { merchant, recurring }
+    setPending((list) => [...list, choice])
+    try {
+      setData(await saveRecurring(sheetId!, dataRef.current!, merchant, recurring))
+    } finally {
+      setPending((list) => list.filter((p) => p !== choice))
     }
   }
 
@@ -106,13 +153,13 @@ export function App() {
 
   // Load fresh data on open when we already have a valid token.
   useEffect(() => {
-    if (sheetId && storedToken()) refresh()
+    if (sheetId && storedToken() && navigator.onLine) refresh()
   }, [])
 
   // Refresh when the app comes back to the foreground and the data is more than 5 minutes old.
   useEffect(() => {
     const on = () => {
-      if (document.visibilityState !== 'visible' || !sheetId || busyRef.current) return
+      if (document.visibilityState !== 'visible' || !sheetId || busyRef.current || !navigator.onLine) return
       if (!storedToken()) {
         setNeedAuth(true)
         return
@@ -169,7 +216,7 @@ export function App() {
     )
   }
 
-  if (!data) {
+  if (!shown) {
     return (
       <div class="center-screen">
         <div class="logo-badge"><Icon name="wallet" /></div>
@@ -184,7 +231,7 @@ export function App() {
     )
   }
 
-  const ctx: Ctx = { sheetId, data, setData, run, go }
+  const ctx: Ctx = { sheetId, data: shown, setData, run, toast: setToast, setRecurring, go }
 
   return (
     <div class="shell">
@@ -203,10 +250,10 @@ export function App() {
         <span class={pull >= 70 ? 'ready' : ''}><Icon name="refresh" size={20} /></span>
       </div>
       {!online && <div class="banner">אין חיבור לאינטרנט. מוצגים הנתונים מהפעם הקודמת.</div>}
-      {online && (error || needAuth) && (
+      {online && needAuth && (
         <div class="banner">
-          <span>{error ?? (canRenewSilently() ? 'מציג נתונים מהפעם הקודמת. נגיעה במסך תרענן.' : 'ההתחברות פגה. הנתונים המוצגים מהפעם הקודמת.')}</span>
-          {needAuth && <button class="btn small" onClick={() => { if (!canRenewSilently()) refresh() }}>{canRenewSilently() ? 'רענן' : 'התחבר'}</button>}
+          <span>{canRenewSilently() ? 'מציג נתונים מהפעם הקודמת. נגיעה במסך תרענן.' : 'ההתחברות פגה. הנתונים המוצגים מהפעם הקודמת.'}</span>
+          <button class="btn small" onClick={() => { if (!canRenewSilently()) refresh() }}>{canRenewSilently() ? 'רענן' : 'התחבר'}</button>
         </div>
       )}
       <main class="content">
@@ -228,6 +275,21 @@ export function App() {
           </a>
         ))}
       </nav>
+      {error && (
+        <div class="toast error-toast" role="alert">
+          <Icon name="alert" size={20} />
+          <span>{error}</span>
+          <button class="icon-btn" aria-label="סגירת ההודעה" onClick={() => setError(null)}><Icon name="close" size={18} /></button>
+        </div>
+      )}
+      <div role="status">
+        {toast && (
+          <div class="toast low-toast">
+            <span>{toast.text}</span>
+            {toast.undo && <button onClick={() => undo(toast)}>ביטול</button>}
+          </div>
+        )}
+      </div>
       <SignOutHook onSignOut={() => { signOut(); setNeedAuth(true) }} />
     </div>
   )
@@ -237,7 +299,7 @@ function Screen({ route, ctx, txQuery, txMonth }: { route: Route; ctx: Ctx; txQu
   const txs = useMemo(() => txsOf(ctx.data), [ctx.data])
   if (route === 'tx') return <Transactions ctx={ctx} txs={txs} initialCategory={txQuery} initialMonth={txMonth} />
   if (route === 'months') return <Months txs={txs} ctx={ctx} />
-  if (route === 'recurring') return <Recurring txs={txs} cats={ctx.data.settings.categories} />
+  if (route === 'recurring') return <Recurring ctx={ctx} txs={txs} />
   if (route === 'settings') return <SettingsScreen ctx={ctx} txs={txs} />
   return <Home ctx={ctx} txs={txs} />
 }
