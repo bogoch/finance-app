@@ -13,6 +13,7 @@ export type Tx = {
   source: 'card' | 'bank'
   category: string
   time: number | null // exact purchase time when the card company sends one (ms)
+  notRecurring?: boolean // the user said this merchant is not a monthly charge
 }
 
 export type Settings = {
@@ -20,6 +21,7 @@ export type Settings = {
   alertThreshold: number
   categories: string[]
   aliases: Record<string, string> // renamed categories: old name to new name
+  notRecurring: string[] // merchants the user said are not a monthly charge
 }
 
 // Categories that are not spending: excluded from totals and charts.
@@ -49,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   alertThreshold: 500,
   categories: DEFAULT_CATEGORIES,
   aliases: {},
+  notRecurring: [],
 }
 
 /**
@@ -579,8 +582,10 @@ export function displayName(desc: string): string {
 /**
  * Consecutive months, ending at the merchant's latest month, in which it charged exactly once.
  * Earlier months with extra charges don't matter, so one odd month doesn't hide a subscription.
+ * Everything that looks for monthly charges starts here, so this is where the user's "not a subscription" applies.
  */
 export function singleChargeRun(list: Tx[]): Tx[] {
+  if (list.some((t) => t.notRecurring)) return []
   const perMonth = new Map<string, Tx[]>()
   for (const t of list) perMonth.set(monthKey(t.date), [...(perMonth.get(monthKey(t.date)) ?? []), t])
   const months = [...perMonth.keys()].sort()
