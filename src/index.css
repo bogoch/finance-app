@@ -298,6 +298,10 @@ body.sheet-open { overflow: hidden; }
 .why-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .why-note { display: block; font-size: 0.8rem; color: var(--text-2); }
 .why-diff { flex: none; }
+.whats-new { padding-block: 6px; }
+.whats-new-text { flex: 1; min-inline-size: 0; line-height: 1.4; }
+.whats-new li { border: none; }
+.whats-new-day { padding-block-start: 10px; font-size: 0.8rem; color: var(--text-2); }
 
 /* Home: forecast, pace chart, category deltas */
 .forecast { margin-block-start: 10px; font-size: 0.95rem; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }

@@ -192,7 +192,7 @@ function BankCard({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         const rows = (await readSheet(file)) as unknown[][]
         const parsed = parseBankSheet(rows)
         if (!parsed.length) throw new Error('לא מצאתי תנועות בקובץ.')
-        const { data, added, skipped } = await addBankRows(ctx.sheetId, toSheetRows(parsed, new Date().toISOString().slice(0, 10)))
+        const { data, added, skipped } = await addBankRows(ctx.sheetId, toSheetRows(parsed, todayIso()))
         ctx.setData(data)
         const dates = parsed.map((r) => r.date).sort()
         const news = added === 1 ? 'נוספה תנועה אחת' : `נוספו ${added} תנועות`

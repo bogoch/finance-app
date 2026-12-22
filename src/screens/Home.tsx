@@ -8,6 +8,7 @@ import { Card, Icon, Money, Total, catColor, monthName, shortDate, since, todayI
 import { TxRow, TxSheet, merchantQuery } from './Transactions.tsx'
 import { ForwardFact } from './Forward.tsx'
 import { UpdateNow } from './UpdateNow.tsx'
+import { WhatsNew } from './WhatsNew.tsx'
 
 export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const today = todayIso()
@@ -156,6 +157,8 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           </div>
         )}
       </section>
+
+      <WhatsNew txs={txs} loadedAt={ctx.data.loadedAt} today={today} cats={settings.categories} onOpen={setOpen} />
 
       <div class="grid-2 home-grid">
         {txs.length === 0 && (
