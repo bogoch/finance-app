@@ -52,6 +52,7 @@ let queued = 0 // jobs waiting or running
 let jobs = 0 // jobs ever started, so a load can tell that a write happened meanwhile
 
 export function enqueue<T>(job: () => Promise<T>): Promise<T> {
+  batch = null
   queued++
   jobs++
   const p = tail.then(job).finally(() => queued--)
@@ -162,20 +163,40 @@ async function freshRules(sheetId: string): Promise<[string, string][]> {
   return (r._rules ?? []).slice(1).filter((x) => x[0] && x[1]).map((x) => [String(x[0]), String(x[1])])
 }
 
-async function writeRules(sheetId: string, d: Data, change: (rules: [string, string][]) => [string, string][]): Promise<Data> {
-  return enqueue(async () => {
-    const rules = change(await freshRules(sheetId))
-    await ensureTab(token(), sheetId, '_rules', ['merchant', 'category'])
-    await overwrite(token(), sheetId, '_rules', [['merchant', 'category'], ...rules])
-    return commit({ ...(latest ?? d), rules })
-  })
+// Rule changes that wait for their turn, so quick taps become one write.
+let batch: { sheetId: string; changes: Map<string, string | null>; saved: Promise<Data> } | null = null
+
+/**
+ * Saves several rules at once; null deletes one. Calls made before the write starts join it, and succeed or
+ * fail together with it. Any other job closes the batch, so changes are always written in the order they were made.
+ */
+export function saveRules(sheetId: string, d: Data, changes: [merchant: string, category: string | null][]): Promise<Data> {
+  if (batch?.sheetId !== sheetId) {
+    const mine = new Map<string, string | null>()
+    const close = () => {
+      if (batch?.changes === mine) batch = null
+    }
+    const saved = enqueue(async () => {
+      const fresh = await freshRules(sheetId)
+      close()
+      const set = [...mine].filter((c): c is [string, string] => c[1] !== null)
+      const rules = [...fresh.filter(([m]) => !mine.has(m)), ...set]
+      await ensureTab(token(), sheetId, '_rules', ['merchant', 'category'])
+      await overwrite(token(), sheetId, '_rules', [['merchant', 'category'], ...rules])
+      return commit({ ...(latest ?? d), rules })
+    }).finally(close)
+    batch = { sheetId, changes: mine, saved }
+  }
+  for (const [merchant, category] of changes) batch!.changes.set(merchant, category)
+  return batch!.saved
 }
 
-export const saveRule = (sheetId: string, d: Data, merchant: string, category: string): Promise<Data> =>
-  writeRules(sheetId, d, (rules) => [...rules.filter(([m]) => m !== merchant), [merchant, category]])
+export const saveRule = (sheetId: string, d: Data, merchant: string, category: string): Promise<Data> => saveRules(sheetId, d, [[merchant, category]])
 
-export const deleteRule = (sheetId: string, d: Data, merchant: string): Promise<Data> =>
-  writeRules(sheetId, d, (rules) => rules.filter(([m]) => m !== merchant))
+export const deleteRule = (sheetId: string, d: Data, merchant: string): Promise<Data> => saveRules(sheetId, d, [[merchant, null]])
+
+/** The saved rule of a merchant, if any. */
+export const ruleOf = (d: Data, merchant: string) => d.rules.filter(([m]) => m === merchant).pop()?.[1]
 
 /** Categories that were renamed in place between two versions of the list: old name to new name. */
 function renames(from: string[], to: string[]): Map<string, string> {

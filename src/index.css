@@ -225,6 +225,13 @@ body.sheet-open { overflow: hidden; }
 .chip.selected { background: var(--brand); color: var(--brand-ink); border-color: transparent; font-weight: 600; }
 .chip:disabled { opacity: 0.5; cursor: default; }
 .chip.pending { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
+.chip small { margin-inline-start: 6px; color: var(--brand); font-size: 0.8rem; }
+.chip.selected small { color: inherit; }
+.triage-name { font-size: 1.15rem; line-height: 1.35; overflow-wrap: anywhere; }
+.triage-note { min-block-size: 1.5em; }
+.triage .bar { margin-block-start: 6px; }
+.triage-nav { display: flex; gap: 8px; --pad: calc(20px + env(safe-area-inset-bottom)); position: sticky; inset-block-end: calc(-1 * var(--pad)); padding-block: 8px var(--pad); margin-block-end: calc(-1 * var(--pad)); background: var(--surface); }
+.triage-nav .btn { flex: 1; }
 
 /* Months */
 .chart { inline-size: 100%; block-size: auto; max-block-size: 300px; display: block; overflow: visible; }

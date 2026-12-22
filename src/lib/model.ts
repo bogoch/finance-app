@@ -30,6 +30,9 @@ export const CARD_PAYMENT = 'חיוב כרטיס'
 export const NON_SPENDING = new Set([INCOME, CARD_PAYMENT])
 export const OTHER = 'אחר'
 
+/** Categories that can be chosen for a transaction with this amount. */
+export const pickable = (categories: string[], amount: number) => [...categories, ...NON_SPENDING].filter((c) => amount > 0 || c !== INCOME)
+
 export const DEFAULT_CATEGORIES = [
   'סופר ומכולת',
   'אוכל בחוץ',

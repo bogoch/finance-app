@@ -1,6 +1,6 @@
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveRule, saveSettings, txsOf, type Data } from '../src/lib/store.ts'
+import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveRule, saveRules, saveSettings, txsOf, type Data } from '../src/lib/store.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 import { startScrape } from '../src/lib/github.ts'
 import { CARD_PAYMENT, DEFAULT_SETTINGS, INCOME, OTHER, categoryNameError, categoryResolver, normalizeMerchant, renameError, type Settings } from '../src/lib/model.ts'
@@ -79,6 +79,52 @@ test('different writes from the same screen data do not undo each other', async 
   assert.equal(c.settings.budget, 5000)
   const fresh = await load('ID')
   assert.deepEqual([fresh.rules, fresh.dismissed, fresh.settings], [c.rules, c.dismissed, c.settings])
+})
+
+const countRuleWrites = () => {
+  const n = { puts: 0 }
+  before = (method, path) => {
+    if (method === 'PUT' && path.includes('_rules')) n.puts++
+    return tick(2)
+  }
+  return n
+}
+
+test('quick rule changes share a write and keep rules saved on another device', async () => {
+  const d = await load('ID')
+  sheet._rules = [['merchant', 'category'], ['theirs', 'דלק'], ['m1', 'ישן']]
+  const n = countRuleWrites()
+  const saves = Array.from({ length: 5 }, (_, i) => saveRules('ID', d, [[`m${i}`, 'סופר']]))
+  await tick(10) // the first write is on its way by now
+  for (let i = 5; i < 10; i++) saves.push(saveRules('ID', d, [[`m${i}`, 'סופר']]))
+  saves.push(saveRules('ID', d, [['m9', null]]))
+  await Promise.all(saves)
+  assert.ok(n.puts <= 2, `${n.puts} writes`)
+  assert.deepEqual(cached()!.rules, [['theirs', 'דלק'], ...Array.from({ length: 9 }, (_, i) => [`m${i}`, 'סופר'])])
+  assert.deepEqual(sheet._rules.slice(1), cached()!.rules)
+})
+
+test('a rule change does not jump ahead of a job that was queued before it', async () => {
+  const d = await load('ID')
+  const seen: unknown[] = []
+  const a = saveRules('ID', d, [['m', 'סופר']])
+  const between = enqueue(async () => seen.push(...cached()!.rules))
+  const b = saveRules('ID', d, [['m', 'דלק']])
+  await Promise.all([a, between, b])
+  assert.deepEqual(seen, [['m', 'סופר']])
+  assert.deepEqual(cached()!.rules, [['m', 'דלק']])
+})
+
+test('a failed batch rejects every change in it, and the next change starts a new one', async () => {
+  const d = await load('ID')
+  let fail = true
+  before = () => {
+    if (fail) throw new TypeError('network')
+  }
+  const res = await Promise.allSettled([saveRules('ID', d, [['a', 'סופר']]), saveRules('ID', d, [['b', 'סופר']])])
+  assert.deepEqual(res.map((r) => r.status), ['rejected', 'rejected'])
+  fail = false
+  assert.deepEqual((await saveRules('ID', d, [['c', 'דלק']])).rules, [['c', 'דלק']])
 })
 
 test('a slow refresh that started before a write does not bring back the old values', async () => {
