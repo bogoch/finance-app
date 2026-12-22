@@ -1,11 +1,8 @@
-## עכשיו (03:26)
-רץ: דוח מסכם
-נכנסו: 19 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: תיקונים ממשתמש מדומה ומסקירת הלילה
-![](https://raw.githubusercontent.com/bogoch/finance-app/claude/night-shift-2026-12-22/.night-shift/reports/2026-12-22/18/after-home-390.jpg)
+## הלילה הסתיים (03:35)
+נכנסו: 19 · נכשלו: 0 · מחכים לך: 3 בקשות (11, 12, 13)
 בריאות: טסטים 139/139 · build עובר
-הבא בתור: משתמש מדומה, סקירה של כל הלילה, דוח בוקר
-לעצירה: לסגור את ה־PR הזה או להוסיף תווית `stop`
+דוח: `.night-shift/reports/2026-12-22.md`
+דף הדוח: https://claude.ai/artifact/USJq83uSCWjuXyG6eb1ZX4 (slug de2f5374-d778-4552-b2e2-861236ac784f, collection `feedback`)
 
 ---
 # Log
@@ -34,3 +31,4 @@
 - #17 · opus (directly) · mechanical; the Excel reader part landed in #11 · 03:18
 - #15 · sonnet · shipped, review clean (one breakpoint simplified) · 03:19
 - #18 · opus · user run (1 persona) + whole-night review: 6 problems found, all fixed; 2 nits applied · 03:26
+- Ended: Yonatan asked to finish what was running and stop. Whole-night review: 6 found, 6 fixed.
