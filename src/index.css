@@ -85,6 +85,16 @@ h1, h2, h3, p { margin: 0; }
   .tabbar { inset-inline: 50%; transform: translateX(50%); inline-size: 560px; inset-block-end: 16px; border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 8px 24px rgb(0 0 0 / 12%); }
 }
 
+/* New version, above the tab bar and under sheets */
+.update-bar {
+  position: fixed; inset-inline: 16px; inset-block-end: calc(70px + env(safe-area-inset-bottom)); z-index: 4;
+  margin-inline: auto; max-inline-size: 420px; padding: 8px 14px; border-radius: 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+@media (min-width: 760px) { .update-bar { inset-block-end: 88px; } }
+body:has(.update-bar) .content { padding-block-end: calc(160px + env(safe-area-inset-bottom)); }
+
 .banner { margin: 0 16px 8px; padding: 10px 14px; border-radius: 12px; background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--warn-line); display: flex; gap: 12px; align-items: center; justify-content: space-between; max-inline-size: 1088px; margin-inline: auto; inline-size: calc(100% - 32px); }
 
 /* Layout */
