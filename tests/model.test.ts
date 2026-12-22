@@ -179,6 +179,18 @@ test('last month summary only in the first week', () => {
   assert.equal(lastMonthSummary(txs, '2026-04-12'), null)
 })
 
+test('last month summary does not call missing bank rows a saving', () => {
+  const bank = (date: string, amount: number, desc: string) => [date, amount, desc, '', '', 'בנק', date + desc, '', '2026-04-01', 'bank-upload', '', 'ILS']
+  const at = (...rows: unknown[][]) => {
+    const s = lastMonthSummary(rowsToTxs([H, bank('20/02/2026', -1000, 'ארנונה'), row('10/03/2026', -150, 'רמי לוי'), bank('05/03/2026', 5000, 'משכורת'), ...rows], new Map()), '2026-04-03')!
+    return [s.change === null, s.saved === null]
+  }
+  assert.deepEqual(at(), [true, true])
+  assert.deepEqual(at(bank('20/03/2026', -1000, 'ארנונה')), [false, false])
+  assert.deepEqual(at(bank('01/04/2026', -10, 'עמלה')), [false, false]) // the file covers all of March
+  assert.deepEqual(at(bank('20/03/2026', -1000, 'ארנונה'), bank('28/02/2026', -10, 'עמלה')), [false, false]) // a small late fee doesn't matter
+})
+
 test('a user rule never turns a bank card bill into spending', () => {
   const bank = [ '10/03/2026', -2000, 'ישראכרט בע"מ - 1234', '', '', 'בנק', 'b1', '', '2026-03-11', 'bank-upload', '', 'ILS' ]
   const t = rowsToTxs([H, bank], new Map([[normalizeMerchant('ישראכרט בע"מ - 1234'), 'סופר ומכולת']]))[0]

@@ -16,6 +16,8 @@ export function Recurring({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const stopped = items.filter((r) => !r.active && !r.unknown)
   const unknown = items.filter((r) => r.unknown)
   const monthly = active.reduce((s, r) => s + r.amount, 0) + plans.reduce((s, p) => s + p.amount, 0)
+  // Payment plans end, so the year ahead counts only the payments left.
+  const yearly = active.reduce((s, r) => s + r.amount * 12, 0) + plans.reduce((s, p) => s + p.amount * Math.min(12, p.total - p.paid), 0)
   // Late ones first, then the soonest, also when they are next month.
   const waiting = expectedCharges(active, today).filter((r) => r.next < today)
   const upcoming = [...waiting, ...active.filter((r) => r.next >= today).sort((a, b) => (a.next < b.next ? -1 : 1))].slice(0, 3)
@@ -39,7 +41,7 @@ export function Recurring({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         <p class="eyebrow">חיובים קבועים בכל חודש</p>
         <p class="hero-amount"><Money value={Math.round(monthly)} /></p>
         <p class="delta-sub">
-          בערך <Money value={monthly * 12} /> בשנה · {count(active.length, 'מנוי או חשבון אחד', 'מנויים וחשבונות')}{plans.length ? ` · ${count(plans.length, 'עסקה אחת בתשלומים', 'עסקאות בתשלומים')}` : ''}
+          בערך <Money value={Math.round(yearly)} /> בשנה הקרובה · {count(active.length, 'מנוי או חשבון אחד', 'מנויים וחשבונות')}{plans.length ? ` · ${count(plans.length, 'עסקה אחת בתשלומים', 'עסקאות בתשלומים')}` : ''}
         </p>
         {upcoming.length > 0 && (
           <div class="upcoming">

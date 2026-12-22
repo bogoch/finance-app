@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { CARD_PAYMENT, addMonths, byCategory, count, cumulative, daysInMonth, explainChange, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Driver, type Tx, quietAccounts, quietLines, bankFreshness, categoryLines } from '../lib/model.ts'
+import { CARD_PAYMENT, addMonths, byCategory, count, cumulative, daysInMonth, explainChange, findAlerts, forecast, insights, lastMonthSummary, merchantKey, monthKey, monthToDate, upTo, type Driver, type Tx, quietAccounts, quietLines, bankFreshness, categoryLines } from '../lib/model.ts'
 import { expectedCharges, findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
@@ -28,7 +28,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   )
   const recurring = useMemo(() => findRecurring(txs, today), [txs, today])
   const upcoming = useMemo(() => expectedCharges(recurring, today), [recurring, today])
-  const projected = useMemo(() => forecast(txs, today, upcoming), [txs, today, upcoming])
+  const projected = useMemo(() => forecast(txs, today, [...upcoming, ...recurring.filter((r) => r.assumed)]), [txs, today, upcoming, recurring])
   const prevCats = useMemo(() => {
     const m = new Map<string, number>()
     for (const c of byCategory(txs.filter((t) => monthKey(t.date) === prevKey && Number(t.date.slice(8, 10)) <= day))) m.set(c.category, c.total)
@@ -49,15 +49,12 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const updated = since(lastRun)
   const quiet = updated.stale ? [] : quietLines(quietAccounts(txs, today, lastRun))
   const bank = bankFreshness(txs, today)
+  // Spending looks lower only because the bank file doesn't reach this far: not good news yet.
+  const bankMissing = (mtd.change ?? 0) < 0 && drivers.some((d) => d.kind === 'nodata')
   const showInSettings = (id: string) => (e: Event) => {
     e.preventDefault()
     ctx.go('settings')
     scrollToSection(id)
-  }
-  const editBudgets = (e: Event) => {
-    e.preventDefault()
-    ctx.go('settings')
-    scrollToSection('categories')
   }
   const max = Math.max(...cats.map((c) => c.total), 1)
   const budget = settings.budget
@@ -89,7 +86,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
             <button class="btn small ghost" onClick={() => ctx.run(async () => ctx.setData(await dismiss(ctx.sheetId, ctx.data, `wrap:${wrap.month}`)))}>סגירה</button>
           </div>
           <p class="wrap-total">הוצאת <b><Money value={Math.round(wrap.total)} /></b>
-            {wrap.change !== null && <span class={`badge ${wrap.change > 0 ? 'up' : 'down'}`}><bdi dir="ltr">{wrap.change > 0 ? '+' : '-'}{Math.round(Math.abs(wrap.change) * 100)}%</bdi> מהחודש שלפניו</span>}
+            {wrap.change !== null && <span class={`badge ${wrap.change > 0 ? 'up' : 'down'}`}>{wrap.change > 3 ? `פי ${Math.round(1 + wrap.change)}` : <bdi dir="ltr">{wrap.change > 0 ? '+' : '-'}{Math.round(Math.abs(wrap.change) * 100)}%</bdi>} מהחודש שלפניו</span>}
           </p>
           {wrap.top && <p class="muted">הכי הרבה על {wrap.top.category}: <Money value={Math.round(wrap.top.total)} /></p>}
           {wrap.saved !== null && <p class={wrap.saved >= 0 ? 'pos' : 'neg'}>{wrap.saved >= 0 ? 'נשאר לך' : 'יצא יותר ממה שנכנס ב-'} <Money value={Math.round(Math.abs(wrap.saved))} /></p>}
@@ -106,9 +103,10 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
             <span class="delta-sub">בחודש שעבר עד אותו יום: <Total value={mtd.before} /></span>
           </p>
         ) : mtd.change !== null ? (
-          <p class={`delta ${mtd.change > 0 ? 'up' : 'down'}`}>
+          <p class={`delta ${mtd.change > 0 ? 'up' : bankMissing ? 'muted' : 'down'}`}>
             {mtd.change > 3 ? `פי ${Math.round(1 + mtd.change)}` : <><bdi dir="ltr">{Math.abs(Math.round(mtd.change * 100))}%</bdi> {mtd.change > 0 ? 'יותר' : 'פחות'}</>} מבאותו זמן בחודש שעבר
             <span class="delta-sub">בחודש שעבר עד אותו יום: <Money value={mtd.before} /></span>
+            {bankMissing && <span class="delta-sub">{bank ? `חסרים חיובים מהבנק מאז ${shortDate(bank.last)}` : 'חסרים חיובים מהבנק'}</span>}
           </p>
         ) : pace.prev.some((v) => v > 0) ? (
           <p class="delta muted">בחודש שעבר עד אותו יום עוד לא היו הוצאות</p>
@@ -157,15 +155,31 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         )}
       </section>
 
+      {quiet.length > 0 && (
+        <p class="quiet-note">
+          <a href="#/settings" onClick={showInSettings('accounts')}>
+            {quiet.map((q) => (
+              <span key={q.name}>
+                {q.whole ? 'כל כרטיסי' : 'כרטיס'} <bdi>{q.name}</bdi>: אין עסקאות כבר {q.days} יום. אולי הסריקה {q.whole ? 'שלהם' : 'שלו'} נתקעה.
+              </span>
+            ))}
+          </a>
+        </p>
+      )}
+      {bank?.stale && (
+        <p class="quiet-note bank-note">
+          <a href="#/settings" onClick={showInSettings('bank-upload')}>קובץ הבנק האחרון עד {shortDate(bank.last)}. להעלות חדש</a>
+        </p>
+      )}
       <WhatsNew txs={txs} loadedAt={ctx.data.loadedAt} today={today} cats={settings.categories} onOpen={setOpen} />
 
       <div class="grid-2 home-grid">
         {txs.length === 0 && (
-          <Card title="עוד אין נתונים" class="area-pace">
+          <Card title="עוד אין נתונים">
             <p class="muted">הגיליון עדיין ריק. הסריקה האוטומטית רצה פעמיים ביום וממלאת אותו בעסקאות מהכרטיסים. אפשר גם להעלות קובץ מהבנק בהגדרות.</p>
           </Card>
         )}
-        {txs.length > 0 && <Card title="קצב ההוצאות" class="area-pace">
+        {txs.length > 0 && <Card title="קצב ההוצאות">
           <PaceChart now={pace.now} prev={pace.prev} days={Math.max(days, pace.prev.length)} budget={budget} />
           {upcoming.length > 0 && (
             <p class="muted small upcoming-note">
@@ -177,7 +191,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           )}
         </Card>}
 
-        <Card title="לפי קטגוריה" class="area-cats" action={txs.length > 0 && <a class="pill" href="#/settings" onClick={editBudgets}>{budgeted.length ? 'תקציבים' : 'הגדרת תקציב'}</a>}>
+        <Card title="לפי קטגוריה" class="area-cats" action={txs.length > 0 && <a class="pill" href="#/settings" onClick={showInSettings('categories')}>{budgeted.length ? 'תקציבים' : 'הגדרת תקציב'}</a>}>
           {cats.length + budgeted.length === 0 && <p class="muted">אין עדיין הוצאות החודש.</p>}
           {budgeted.length > 0 && (
             <>
@@ -201,13 +215,14 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
               {cats.length > 0 && <div class="cat-group"><h3>בלי תקציב</h3></div>}
             </>
           )}
+          {prevCats.size > 0 && cats.length > 0 && <p class="muted small">הפלוס והמינוס: לעומת אותו זמן בחודש שעבר.</p>}
           <ul class="cat-bars">
             {cats.map((c) => (
               <li>
                 <button class="cat-row" onClick={() => ctx.go('tx', c.category)}>
                   <span class="cat-name"><i class="dot" style={{ background: catColor(c.category, settings.categories) }} />{c.category}</span>
                   <span class="cat-val">
-                    {prevCats.size > 0 && <CatDelta now={c.total} before={prevCats.get(c.category) ?? 0} />}
+                    {prevCats.size > 0 && <CatDelta now={c.total} before={prevCats.get(c.category) ?? 0} muted={bankMissing} />}
                     <Money value={Math.round(c.total)} />
                   </span>
                   <span class="bar thin"><span class="fill" style={{ inlineSize: `${(c.total / max) * 100}%`, background: catColor(c.category, settings.categories) }} /></span>
@@ -218,7 +233,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         </Card>
 
         {facts.length > 0 && (
-          <Card title="שווה לדעת" class="area-insights">
+          <Card title="שווה לדעת">
             <ul class="insights">
               {facts.map((f) => (
                 <li><span class="ins-icon"><Icon name={f.icon} size={18} /></span><span>{f.text}</span></li>
@@ -227,7 +242,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           </Card>
         )}
 
-        <Card title="עסקאות אחרונות" class="area-recent" action={<a class="pill" href="#/tx">הכל</a>}>
+        <Card title="עסקאות אחרונות" action={<a class="pill" href="#/tx">הכל</a>}>
           {txs.length === 0 && <p class="muted">אין עסקאות עדיין.</p>}
           <ul class="tx-list">
             {upTo(txs, today).filter((t) => t.category !== CARD_PAYMENT).slice(0, 5).map((t) => <TxRow tx={t} cats={settings.categories} onClick={() => setOpen(t)} />)}
@@ -235,28 +250,12 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         </Card>
       </div>
 
-      <TxSheet tx={open} txs={txs} ctx={ctx} onClose={() => setOpen(null)} />
+      <TxSheet tx={open} txs={txs} ctx={ctx} onClose={() => setOpen(null)} onShowAll={(t) => ctx.go('tx', merchantQuery(merchantKey(t)))} />
 
       <p class={`updated ${updated.stale ? 'stale' : ''}`}>
         {updated.stale && <Icon name="alert" size={16} />} עודכן לאחרונה: {updated.text}
         {updated.stale && ' · ייתכן שהסריקה האוטומטית תקועה'}
       </p>
-      {quiet.length > 0 && (
-        <p class="quiet-note">
-          <a href="#/settings" onClick={showInSettings('accounts')}>
-            {quiet.map((q) => (
-              <span key={q.name}>
-                {q.whole ? 'כל כרטיסי' : 'כרטיס'} <bdi>{q.name}</bdi>: אין עסקאות כבר {q.days} יום. אולי הסריקה {q.whole ? 'שלהם' : 'שלו'} נתקעה.
-              </span>
-            ))}
-          </a>
-        </p>
-      )}
-      {bank?.stale && (
-        <p class="quiet-note bank-note">
-          <a href="#/settings" onClick={showInSettings('bank-upload')}>קובץ הבנק האחרון עד {shortDate(bank.last)}. להעלות חדש</a>
-        </p>
-      )}
       <UpdateNow ctx={ctx} />
     </div>
   )
@@ -274,8 +273,8 @@ function whyNote({ kind, diff }: Driver): string {
   }
 }
 
-function CatDelta({ now, before }: { now: number; before: number }) {
+function CatDelta({ now, before, muted }: { now: number; before: number; muted: boolean }) {
   const d = Math.round(now - before)
   if (Math.abs(d) < 20 || (before > 0 && Math.abs(d) / before < 0.15)) return null
-  return <span class={`cat-delta ${d > 0 ? 'up' : 'down'}`}><bdi dir="ltr">{d > 0 ? '+' : '-'}₪{Math.abs(d).toLocaleString('he-IL')}</bdi></span>
+  return <span class={`cat-delta ${d > 0 ? 'up' : muted ? '' : 'down'}`}><bdi dir="ltr">{d > 0 ? '+' : '-'}₪{Math.abs(d).toLocaleString('he-IL')}</bdi></span>
 }
