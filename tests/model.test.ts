@@ -491,6 +491,7 @@ test('bankFreshness: newest bank date, count, and stale only past 35 days', () =
   assert.equal(bankFreshness([tx('2026-11-16')], '2026-12-22')!.stale, true)
   // A future-dated row does not make the file look fresh.
   assert.deepEqual(bankFreshness([tx('2026-11-01'), tx('2027-01-01')], '2026-12-22'), { last: '2026-11-01', count: 1, stale: true })
+})
 
 test('alerts point at the transaction they are about', () => {
   const rows = [
