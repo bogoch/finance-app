@@ -1,7 +1,7 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
+import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
@@ -170,4 +170,54 @@ test('a user rule never turns a bank card bill into spending', () => {
   const bank = [ '10/03/2026', -2000, 'ישראכרט בע"מ - 1234', '', '', 'בנק', 'b1', '', '2026-03-11', 'bank-upload', '', 'ILS' ]
   const t = rowsToTxs([H, bank], new Map([[normalizeMerchant('ישראכרט בע"מ - 1234'), 'סופר ומכולת']]))[0]
   assert.equal(t.category, CARD_PAYMENT)
+})
+
+// Category rules and the direction of the money
+const bank = (amount: number, desc: string) => [...row('01/03/2026', amount, desc).slice(0, 9), 'bank-upload', '', 'ILS']
+const catOf = (r: unknown[], rules: [string, string][]) => rowsToTxs([H, r], new Map(rules))[0].category
+
+test('ruleKey: money in gets its own key, money out keeps the plain merchant', () => {
+  assert.equal(ruleKey({ merchant: 'חנות', amount: -10 }), 'חנות')
+  assert.equal(ruleKey({ merchant: 'חנות', amount: 10 }), '+חנות')
+  assert.deepEqual(parseRuleKey('+חנות'), { merchant: 'חנות', moneyIn: true })
+  assert.deepEqual(parseRuleKey('חנות'), { merchant: 'חנות', moneyIn: false })
+  // A description that is only digits has no merchant: no shared "+" rule for all of those.
+  assert.equal(ruleKey({ merchant: '', amount: 10 }), '')
+})
+
+test('rules: categorising an outgoing transfer leaves incoming ones as income', () => {
+  const rules: [string, string][] = [['העברה בביט', 'בילויים']]
+  assert.equal(catOf(bank(-50, 'העברה בביט'), rules), 'בילויים')
+  assert.equal(catOf(bank(200, 'העברה בביט'), rules), INCOME)
+})
+
+test('rules: a non-spending plain rule still applies to a bank credit', () => {
+  assert.equal(catOf(bank(200, 'החזר כלשהו'), [['החזר כלשהו', CARD_PAYMENT]]), CARD_PAYMENT)
+  assert.equal(catOf(bank(200, 'משכורת'), [['משכורת', INCOME]]), INCOME)
+})
+
+test('rules: a card refund goes back to its spending category only', () => {
+  assert.equal(catOf(row('01/03/2026', 30, 'רמי לוי'), [['רמי לוי', 'בילויים']]), 'בילויים')
+  assert.equal(catOf(row('01/03/2026', 30, 'רמי לוי'), [['רמי לוי', INCOME]]), 'סופר ומכולת')
+  assert.equal(catOf(row('01/03/2026', 30, 'רמי לוי'), [['רמי לוי', CARD_PAYMENT]]), 'סופר ומכולת')
+})
+
+test('rules: a money-in rule wins for money in and never touches money out', () => {
+  const rules: [string, string][] = [['רמי לוי', 'בילויים'], ['+רמי לוי', INCOME]]
+  assert.equal(catOf(row('01/03/2026', 30, 'רמי לוי'), rules), INCOME)
+  assert.equal(catOf(row('01/03/2026', -30, 'רמי לוי'), rules), 'בילויים')
+  assert.equal(catOf(row('01/03/2026', -30, 'רמי לוי'), [['+רמי לוי', INCOME]]), 'סופר ומכולת')
+  assert.equal(catOf(bank(200, 'העברה בביט'), [['+העברה בביט', 'העברות']]), 'העברות')
+})
+
+test('rules: a legacy "income" rule no longer hides purchases', () => {
+  assert.equal(catOf(row('01/03/2026', -30, 'רמי לוי'), [['רמי לוי', INCOME]]), 'סופר ומכולת')
+  assert.equal(catOf(row('01/03/2026', -30, 'חנות מוזרה'), [['חנות מוזרה', INCOME]]), OTHER)
+  assert.equal(catOf(bank(-30, 'רמי לוי'), [['רמי לוי', CARD_PAYMENT]]), CARD_PAYMENT)
+})
+
+test('rules: a card bill in the bank file stays a card payment in both directions', () => {
+  const rules: [string, string][] = [['ישראכרט', 'בילויים'], ['+ישראכרט', INCOME]]
+  assert.equal(catOf(bank(-900, 'ישראכרט'), rules), CARD_PAYMENT)
+  assert.equal(catOf(bank(40, 'ישראכרט'), rules), CARD_PAYMENT)
 })
