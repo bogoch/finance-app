@@ -360,3 +360,11 @@ test('explainChange: a bank charge is not a saving while the bank file does not 
   assert.equal(why([...base, bank('05/04/2026', -10, 'עמלה')])[0].kind, 'nodata')
   assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')])[0].kind, 'gone')
 })
+
+test('explainChange: a bank charge is not called new when last month has no bank file', () => {
+  const bank = (date: string, amount: number, desc: string) => { const r = row(date, amount, desc); r[9] = 'bank-upload'; return r }
+  const base = [row('01/04/2026', -100, 'קפה'), row('01/03/2026', -100, 'קפה'), bank('10/04/2026', -3000, 'שכר דירה')]
+  assert.deepEqual(brief(base), [['שכר דירה', 3000, 'nodata']])
+  assert.equal(why([...base, bank('25/03/2026', -10, 'עמלה')])[0].kind, 'new')
+  assert.equal(why([...base, row('11/04/2026', -9000, 'איקאה')])[0].kind, 'new') // cards are not affected
+})

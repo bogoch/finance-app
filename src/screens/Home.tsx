@@ -5,7 +5,7 @@ import { expectedCharges, findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
 import { Card, Icon, Money, Total, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
-import { TxRow, TxSheet, searchFor } from './Transactions.tsx'
+import { TxRow, TxSheet, merchantQuery } from './Transactions.tsx'
 import { UpdateNow } from './UpdateNow.tsx'
 
 export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
@@ -99,13 +99,13 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           <details class="why">
             <summary>
               <span class="why-title">למה {drivers[0].diff > 0 ? 'יותר' : 'פחות'}?</span>
-              <span class="why-top">בעיקר <bdi>{drivers[0].name}</bdi></span>
+              <span class="why-top">{drivers[0].diff / (mtd.now - mtd.before) >= 0.5 ? 'בעיקר' : 'בין השאר'} <bdi>{drivers[0].name}</bdi></span>
               <Icon name="chevron" size={18} />
             </summary>
             <ul>
               {drivers.map((d) => (
                 <li>
-                  <button class="why-row" onClick={() => ctx.go('tx', searchFor(d.merchant))}>
+                  <button class="why-row" onClick={() => ctx.go('tx', merchantQuery(d.merchant))}>
                     <span class="why-main">
                       <span class="why-name"><bdi>{d.name}</bdi></span>
                       {whyNote(d) && <span class="why-note">{whyNote(d)}</span>}
@@ -208,7 +208,7 @@ function whyNote({ kind, diff }: Driver): string {
     case 'gone': return 'לא היה החודש'
     case 'later': return 'בחודש שעבר היה מאוחר יותר'
     case 'pending': return 'עוד לא ירד החודש'
-    case 'nodata': return 'קובץ הבנק עוד לא מעודכן'
+    case 'nodata': return diff > 0 ? 'אין נתוני בנק מהחודש שעבר' : 'קובץ הבנק עוד לא מעודכן'
     case 'refund': return diff > 0 ? 'בחודש שעבר היה זיכוי' : 'היה זיכוי החודש'
     default: return ''
   }

@@ -238,13 +238,17 @@ export function monthToDate(txs: Tx[], today: string) {
   return { now, before, change, thisMonth, lastSameTime }
 }
 
+/** Identifies a merchant's transactions; falls back to the description when the name is only digits or codes. */
+export const merchantKey = (t: Pick<Tx, 'merchant' | 'description'>) => t.merchant || t.description.trim().toLowerCase()
+
 export type Driver = {
-  merchant: string // merchant key, finds all of its transactions in the search
+  merchant: string // see merchantKey
   name: string
   diff: number // positive = spent more than last month
   /**
    * new / gone: only in this month / only in last month. later: last month it was charged after this day.
-   * pending: a monthly charge that hasn't come yet. nodata: from the bank, whose file doesn't reach that day yet.
+   * pending: a monthly charge that hasn't come yet. nodata: from the bank, whose file
+   * is missing for the other month (or doesn't reach that day yet).
    */
   kind: 'more' | 'less' | 'new' | 'gone' | 'later' | 'pending' | 'nodata' | 'refund'
 }
@@ -260,10 +264,10 @@ export function explainChange(txs: Tx[], today: string, fixed: Set<string> = new
   const cur = monthKey(today)
   const prev = addMonths(cur, -1)
   const bankUntil = txs.reduce((d, t) => (t.source === 'bank' && t.date <= today && t.date > d ? t.date : d), '')
-  const key = (t: Tx) => t.merchant || t.description.trim().toLowerCase()
+  const bankLastMonth = txs.some((t) => t.source === 'bank' && monthKey(t.date) === prev)
   const group = (list: Tx[]) => {
     const m = new Map<string, Tx[]>()
-    for (const t of list.filter(isSpending)) m.set(key(t), [...(m.get(key(t)) ?? []), t])
+    for (const t of list.filter(isSpending)) m.set(merchantKey(t), [...(m.get(merchantKey(t)) ?? []), t])
     return m
   }
   const a = group(thisMonth)
@@ -278,6 +282,7 @@ export function explainChange(txs: Tx[], today: string, fixed: Set<string> = new
     if (diff > 0) {
       if (spend(last) < 0) return 'refund'
       if (last.length) return 'more'
+      if (!bankLastMonth && mine.every((t) => t.source === 'bank')) return 'nodata'
       return others.some((t) => monthKey(t.date) === prev) ? 'later' : 'new'
     }
     if (spend(mine) < 0) return 'refund'

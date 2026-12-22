@@ -242,7 +242,6 @@ button.tx-row:active { background: var(--surface-2); }
 .hist { list-style: none; margin: 0; padding: 0; }
 .hist li { display: flex; justify-content: space-between; padding: 8px 0; border-block-end: 1px solid var(--line); }
 
-/* Home: forecast, pace chart, category deltas */
 /* Why more / why less than last month */
 .why summary { display: flex; align-items: center; gap: 6px; min-block-size: 44px; font-size: 0.9rem; cursor: pointer; list-style: none; }
 .why summary::-webkit-details-marker { display: none; }
@@ -258,6 +257,8 @@ button.tx-row:active { background: var(--surface-2); }
 .why-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .why-note { display: block; font-size: 0.8rem; color: var(--text-2); }
 .why-diff { flex: none; }
+
+/* Home: forecast, pace chart, category deltas */
 .forecast { margin-block-start: 10px; font-size: 0.95rem; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .forecast .badge { margin: 0; }
 .cat-val { display: inline-flex; align-items: baseline; gap: 8px; }
