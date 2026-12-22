@@ -29,7 +29,10 @@ let latest: Data | null = null
 
 export function cached(): Data | null {
   try {
-    latest ??= JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null')
+    if (!latest) {
+      const d: Data | null = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null')
+      latest = d && { ...d, settings: { ...DEFAULT_SETTINGS, ...d.settings } } // saved by an older version: some settings are missing
+    }
   } catch {
     /* broken cache: load again */
   }
@@ -72,6 +75,15 @@ function parseAliases(v: unknown): Record<string, string> {
   }
 }
 
+function parseNames(v: unknown): string[] {
+  try {
+    const list = JSON.parse(String(v))
+    return Array.isArray(list) ? [...new Set(list.filter((x) => typeof x === 'string'))] : []
+  } catch {
+    return []
+  }
+}
+
 function parseSettings(rows: unknown[][]): Settings {
   const s: Settings = { ...DEFAULT_SETTINGS }
   let budgets: unknown
@@ -87,6 +99,7 @@ function parseSettings(rows: unknown[][]): Settings {
       }
     }
     if (k === 'aliases') s.aliases = parseAliases(v)
+    if (k === 'notRecurring') s.notRecurring = parseNames(v)
     if (k === 'categoryBudgets') {
       try {
         budgets = JSON.parse(String(v))
@@ -148,7 +161,8 @@ export async function load(sheetId: string): Promise<Data> {
 
 export function txsOf(d: Data): Tx[] {
   const resolve = categoryResolver(d.settings)
-  return rowsToTxs(d.rows, new Map(d.rules)).map((t) => ({ ...t, category: resolve(t.category) }))
+  const hidden = new Set(d.settings.notRecurring)
+  return rowsToTxs(d.rows, new Map(d.rules)).map((t) => ({ ...t, category: resolve(t.category), notRecurring: hidden.has(t.merchant) }))
 }
 
 function token() {
@@ -257,8 +271,9 @@ export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shown
     ['alertThreshold', next.alertThreshold],
     ['categories', JSON.stringify(next.categories)],
   ])
-  // Written only when it changed: most sheets never need this row.
+  // Written only when they changed: most sheets never need these rows.
   if (JSON.stringify(next.aliases) !== JSON.stringify(now.aliases)) values.set('aliases', JSON.stringify(next.aliases))
+  if (JSON.stringify(next.notRecurring) !== JSON.stringify(now.notRecurring)) values.set('notRecurring', JSON.stringify(next.notRecurring))
   if (JSON.stringify(next.categoryBudgets) !== JSON.stringify(now.categoryBudgets)) values.set('categoryBudgets', JSON.stringify(next.categoryBudgets))
   const [header = ['key', 'value'], ...body] = rows
   const out = body.map((r) => (values.has(r[0]) ? [r[0], values.get(r[0]), ...r.slice(2)] : r))
@@ -266,16 +281,26 @@ export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shown
   return [header, ...out]
 }
 
-export function saveSettings(sheetId: string, d: Data, patch: Partial<Settings>): Promise<Data> {
+/** `patch` can be a function of the settings in the sheet right now, for a change to a part of one. */
+export function saveSettings(sheetId: string, d: Data, patch: Partial<Settings> | ((now: Settings) => Partial<Settings>)): Promise<Data> {
   return enqueue(async () => {
     await ensureTab(token(), sheetId, '_settings', ['key', 'value'])
     const current = (await batchGet(token(), sheetId, ['_settings!A:Z']))._settings
     if (!current) throw new Error('לא הצלחתי לקרוא את ההגדרות מהגיליון. נסה שוב.')
-    const rows = mergeSettings(current, patch, d.settings.categories)
+    const rows = mergeSettings(current, typeof patch === 'function' ? patch(parseSettings(current)) : patch, d.settings.categories)
     await overwrite(token(), sheetId, '_settings', rows as (string | number)[][])
     return commit({ ...(latest ?? d), settings: parseSettings(rows) })
   })
 }
+
+/** The settings after the user says whether a merchant is a monthly charge. */
+export const withRecurring = (s: Settings, merchant: string, recurring: boolean): Settings => {
+  const others = s.notRecurring.filter((m) => m !== merchant)
+  return { ...s, notRecurring: recurring ? others : [...others, merchant] }
+}
+
+export const saveRecurring = (sheetId: string, d: Data, merchant: string, recurring: boolean): Promise<Data> =>
+  saveSettings(sheetId, d, (now) => ({ notRecurring: withRecurring(now, merchant, recurring).notRecurring }))
 
 export function dismiss(sheetId: string, d: Data, id: string): Promise<Data> {
   return enqueue(async () => {

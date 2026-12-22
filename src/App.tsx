@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { signIn, signOut, storedToken, tokenMinutesLeft, hasHint, AuthError, parseSheetId } from './lib/google.ts'
-import { cached, getSheetId, setSheetId, clearAll, load, txsOf, type Data } from './lib/store.ts'
+import { cached, getSheetId, setSheetId, clearAll, load, saveRecurring, txsOf, withRecurring, type Data } from './lib/store.ts'
 import { Home } from './screens/Home.tsx'
 import { Transactions } from './screens/Transactions.tsx'
 import { Months } from './screens/Months.tsx'
@@ -14,8 +14,8 @@ const routeFromHash = (): Route => {
   return (['tx', 'months', 'recurring', 'settings'] as const).includes(h as any) ? (h as Route) : 'home'
 }
 
-/** A short message at the bottom. With undo it stays longer and offers "ביטול". */
-export type Toast = { text: string; undo?: () => Promise<void>; busy?: boolean }
+/** A short message at the bottom. With undo it stays longer and offers "ביטול", then says `undone`. */
+export type Toast = { text: string; undo?: () => Promise<void>; undone?: string; busy?: boolean }
 
 export type Ctx = {
   sheetId: string
@@ -23,7 +23,9 @@ export type Ctx = {
   setData: (d: Data) => void
   /** Runs a job and shows its error, if any. Resolves to whether it succeeded. */
   run: (fn: () => Promise<void>) => Promise<boolean>
-  toast: (t: Toast | null) => void
+  toast: (t: Toast | null | ((now: Toast | null) => Toast | null)) => void
+  /** Says whether a merchant is a monthly charge. Shows at once; goes back and throws if the save fails. */
+  setRecurring: (merchant: string, recurring: boolean) => Promise<void>
   go: (r: Route, query?: string, month?: string) => void
 }
 
@@ -74,7 +76,7 @@ export function App() {
     setToast(busyToast)
     const ok = await run(t.undo!)
     // A newer message stays. After a failure the undo is offered again.
-    setToast((now) => (now === busyToast ? (ok ? { text: 'הסיווג בוטל' } : { ...t }) : now))
+    setToast((now) => (now === busyToast ? (ok ? { text: t.undone ?? 'הסיווג בוטל' } : { ...t }) : now))
   }
 
   const run = async (fn: () => Promise<void>) => {
@@ -90,6 +92,22 @@ export function App() {
       return false
     } finally {
       if (--running.current === 0) setBusy(false)
+    }
+  }
+
+  // Choices still on their way to the sheet, on top of the saved data. Dropping one is the rollback.
+  const [pending, setPending] = useState<{ merchant: string; recurring: boolean }[]>([])
+  const shown = useMemo(
+    () => data && pending.length ? { ...data, settings: pending.reduce((s, p) => withRecurring(s, p.merchant, p.recurring), data.settings) } : data,
+    [data, pending],
+  )
+  const setRecurring = async (merchant: string, recurring: boolean) => {
+    const choice = { merchant, recurring }
+    setPending((list) => [...list, choice])
+    try {
+      setData(await saveRecurring(sheetId!, dataRef.current!, merchant, recurring))
+    } finally {
+      setPending((list) => list.filter((p) => p !== choice))
     }
   }
 
@@ -198,7 +216,7 @@ export function App() {
     )
   }
 
-  if (!data) {
+  if (!shown) {
     return (
       <div class="center-screen">
         <div class="logo-badge"><Icon name="wallet" /></div>
@@ -213,7 +231,7 @@ export function App() {
     )
   }
 
-  const ctx: Ctx = { sheetId, data, setData, run, toast: setToast, go }
+  const ctx: Ctx = { sheetId, data: shown, setData, run, toast: setToast, setRecurring, go }
 
   return (
     <div class="shell">
@@ -281,7 +299,7 @@ function Screen({ route, ctx, txQuery, txMonth }: { route: Route; ctx: Ctx; txQu
   const txs = useMemo(() => txsOf(ctx.data), [ctx.data])
   if (route === 'tx') return <Transactions ctx={ctx} txs={txs} initialCategory={txQuery} initialMonth={txMonth} />
   if (route === 'months') return <Months txs={txs} ctx={ctx} />
-  if (route === 'recurring') return <Recurring txs={txs} cats={ctx.data.settings.categories} />
+  if (route === 'recurring') return <Recurring ctx={ctx} txs={txs} />
   if (route === 'settings') return <SettingsScreen ctx={ctx} txs={txs} />
   return <Home ctx={ctx} txs={txs} />
 }

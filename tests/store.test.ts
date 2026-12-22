@@ -1,9 +1,10 @@
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveRule, saveRules, saveSettings, txsOf, type Data } from '../src/lib/store.ts'
+import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveRecurring, saveRule, saveSettings, txsOf, withRecurring, type Data, saveRules } from '../src/lib/store.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
+import { expectedCharges, findRecurring, hiddenRecurring } from '../src/lib/recurring.ts'
 import { startScrape } from '../src/lib/github.ts'
-import { CARD_PAYMENT, DEFAULT_SETTINGS, INCOME, OTHER, categoryNameError, categoryResolver, normalizeMerchant, renameError, type Settings } from '../src/lib/model.ts'
+import { CARD_PAYMENT, DEFAULT_SETTINGS, INCOME, OTHER, categoryNameError, categoryResolver, displayName, findAlerts, normalizeMerchant, renameError, spend, type Settings } from '../src/lib/model.ts'
 
 // A tiny in-memory Google Sheet behind fetch. `before` runs ahead of each reply and may delay or fail it.
 let sheet: Record<string, unknown[][]>
@@ -411,6 +412,65 @@ test('undoing a category choice puts back the earlier rule, or no rule', async (
   await undo
   assert.equal(before, undefined)
   assert.deepEqual(sheet._rules, [['merchant', 'category'], ['a', 'one']])
+})
+
+test('not a subscription: saved under one settings key, reversible, other rows stay', async () => {
+  threeRows()
+  sheet._settings = [['key', 'value'], ['futureKey', 'x', 'note'], ['budget', 900]]
+  const d = await load('ID')
+  await Promise.all([saveRecurring('ID', d, 'a', false), saveRecurring('ID', d, 'b', false), saveSettings('ID', d, { budget: 7 })])
+  assert.equal(setting('notRecurring'), '["a","b"]')
+  assert.deepEqual((await load('ID')).settings.notRecurring, ['a', 'b'])
+  await saveRecurring('ID', d, 'a', true) // from old screen data
+  await saveRecurring('ID', d, 'b', false) // again: no duplicate
+  assert.equal(setting('notRecurring'), '["b"]')
+  assert.deepEqual(sheet._settings.slice(0, 3), [['key', 'value'], ['futureKey', 'x', 'note'], ['budget', 7]])
+})
+
+test('not a subscription: broken values are ignored and left alone by other saves', async () => {
+  threeRows()
+  for (const [bad, want] of [['', []], ['{', []], ['null', []], ['{"a":1}', []], ['5', []], ['"a"', []], ['["a",1,null,["b"],"a"]', ['a']]] as [string, string[]][]) {
+    sheet._settings = [['key', 'value'], ['notRecurring', bad]]
+    const d = await load('ID')
+    assert.deepEqual(d.settings.notRecurring, want, bad)
+    assert.equal(txsOf(d).length, 3)
+    await saveSettings('ID', d, { budget: 7 })
+    assert.equal(setting('notRecurring'), bad)
+  }
+})
+
+test('not a subscription: a failed save leaves the saved data as it was', async () => {
+  threeRows()
+  const d = await load('ID')
+  before = (method) => { if (method !== 'GET') throw new TypeError('Failed to fetch') }
+  await assert.rejects(saveRecurring('ID', d, 'a', false))
+  assert.deepEqual(cached()!.settings.notRecurring, [])
+})
+
+test('not a subscription: leaves recurring, forecast and price alerts, but not the spending', () => {
+  const row = (date: string, amount: number, name: string) => [date, amount, name, '', '', '1111', `${date}-${name}`, '', '', 'moneyman', '', '']
+  const rows = [HEADER, ...['05/09/2026', '05/10/2026', '05/11/2026'].flatMap((date) => [row(date, -100, 'חנות 12345'), row(date, -50, 'NETFLIX')]),
+    row('05/12/2026', -112, 'חנות 12345'), row('28/11/2026', -10, 'קפה')]
+  const data = (settings: Settings): Data => ({ rows, rules: [], settings, dismissed: [], lastRun: null, loadedAt: 0 })
+  const on = txsOf(data(DEFAULT_SETTINGS))
+  const shop = normalizeMerchant('חנות 12345')
+  const hidden = withRecurring(DEFAULT_SETTINGS, shop, false)
+  const off = txsOf(data(hidden))
+  const names = (txs: typeof on) => findRecurring(txs, '2026-12-06').map((r) => r.merchant).sort()
+  const price = (txs: typeof on) => findAlerts(txs, '2026-12-06', 5000).filter((a) => a.kind === 'price').length
+  assert.deepEqual([names(on), price(on)], [['netflix', shop].sort(), 1])
+  assert.deepEqual([names(off), price(off)], [['netflix'], 0])
+  const expected = (txs: typeof on) => expectedCharges(findRecurring(txs.filter((t) => t.date < '2026-12-01'), '2026-12-02'), '2026-12-02').map((r) => r.merchant).sort()
+  assert.deepEqual([expected(on), expected(off)], [['netflix', shop].sort(), ['netflix']])
+  assert.equal(spend(off), spend(on))
+  assert.deepEqual(hiddenRecurring(off, hidden.notRecurring), [{ merchant: shop, name: displayName('חנות 12345') }])
+  assert.deepEqual(names(txsOf(data(withRecurring(hidden, shop, true)))), names(on))
+})
+
+test('a cache from before "not a subscription" still loads', async () => {
+  const { notRecurring: _, ...settings } = DEFAULT_SETTINGS
+  mem.set('fa.cache', JSON.stringify({ rows: [HEADER], rules: [], settings, dismissed: [], lastRun: null, loadedAt: 0 }))
+  assert.deepEqual(cached()!.settings.notRecurring, [])
 })
 
 const setBudget = (category: string, amount: number, d = cached()!) => saveSettings('ID', d, { categoryBudgets: { [category]: amount } })
