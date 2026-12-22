@@ -174,3 +174,8 @@ test('a charge stays late for the full 10 days after a 31-day month', () => {
   assert.deepEqual(expected('2027-01-22', ...rows), [['GYM', '2027-01-12', true]])
   assert.deepEqual(expected('2027-01-23', ...rows), [])
 })
+
+test('installments: a second plan one payment ahead does not hide a plan that is on time', () => {
+  const two = plans('2026-12-22', r('05/12/2026', -100, 'ספה', 'תשלום 4 מתוך 10'), r('20/12/2026', -100, 'ספה', 'תשלום 5 מתוך 10'))
+  assert.deepEqual(two.map((x) => x.paid).sort(), [4, 5])
+})

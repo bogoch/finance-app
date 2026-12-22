@@ -164,7 +164,7 @@ export function findInstallments(txs: Tx[], today: string): Installment[] {
       const end = plan.payments[plan.payments.length - 1]
       const rest = plans.find((o) => {
         const p = o.payments[0]
-        return !continued.has(o) && p.paid === end.paid + 1 && p.t.date > end.t.date && amountGap(end, p) !== null
+        return !continued.has(o) && p.paid === end.paid + 1 && p.t.date > shiftMonths(end.t.date, 1) && amountGap(end, p) !== null
       })
       if (rest) {
         continued.add(rest)
