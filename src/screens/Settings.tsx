@@ -149,7 +149,7 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
                   <button class="icon-btn small" aria-label={`שינוי שם: ${c}`} data-rename={c} onClick={() => { setField('name'); setEditing(c) }}><Icon name="edit" size={18} /></button>
                 )}
                 {c !== OTHER && (
-                  <button class="icon-btn small danger" aria-label={`מחיקה: ${c}`} onClick={() => { if (confirm(`למחוק את הקטגוריה "${c}"?`)) save({ categories: s.categories.filter((x) => x !== c) }) }}><Icon name="trash" size={18} /></button>
+                  <button class="icon-btn small danger" aria-label={`מחיקה: ${c}`} onClick={() => { if (confirm(`למחוק את הקטגוריה "${c}"?${budgets.has(c) ? ' גם התקציב שלה יימחק.' : ''}`)) save({ categories: s.categories.filter((x) => x !== c) }) }}><Icon name="trash" size={18} /></button>
                 )}
               </span>
             </li>

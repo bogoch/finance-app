@@ -355,7 +355,7 @@ button.tx-row:active { background: var(--surface-2); }
 .cat-label .dot { flex: none; }
 .cat-label > .small { flex: none; }
 .cat-main { display: flex; flex-direction: column; align-items: flex-start; min-inline-size: 0; flex: 1; }
-.budget-btn { min-block-size: 36px; padding: 0 4px; margin-inline-start: 14px; border: none; background: none; color: var(--text-2); font-size: 0.875rem; cursor: pointer; text-align: start; }
+.budget-btn { min-block-size: 44px; padding: 0 4px; margin-inline-start: 14px; border: none; background: none; color: var(--text-2); font-size: 0.875rem; cursor: pointer; text-align: start; }
 .budget-btn.unset { color: var(--brand); }
 @media (min-width: 760px) { .cat-main { flex-direction: row; align-items: center; justify-content: space-between; } }
 .row-actions { display: flex; gap: 2px; flex: none; min-inline-size: 124px; justify-content: flex-start; }
