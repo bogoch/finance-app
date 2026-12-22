@@ -25,14 +25,14 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     () => ({ now: cumulative(txs, cur, day), prev: cumulative(txs, prevKey, daysInMonth(prevKey)) }),
     [txs, cur, day, prevKey],
   )
-  const projected = useMemo(() => forecast(txs, today), [txs, today])
+  const recurring = useMemo(() => findRecurring(txs, today), [txs, today])
+  const upcoming = useMemo(() => expectedCharges(recurring, today), [recurring, today])
+  const projected = useMemo(() => forecast(txs, today, upcoming), [txs, today, upcoming])
   const prevCats = useMemo(() => {
     const m = new Map<string, number>()
     for (const c of byCategory(txs.filter((t) => monthKey(t.date) === prevKey && Number(t.date.slice(8, 10)) <= day))) m.set(c.category, c.total)
     return m
   }, [txs, prevKey, day])
-  const recurring = useMemo(() => findRecurring(txs, today), [txs, today])
-  const upcoming = useMemo(() => expectedCharges(recurring, today), [recurring, today])
   const drivers = useMemo(
     () => explainChange(txs, today, new Set(recurring.filter((r) => r.active).map((r) => r.merchant))),
     [txs, today, recurring],
@@ -43,6 +43,8 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const wrap = useMemo(() => lastMonthSummary(txs, today), [txs, today])
   const facts = useMemo(() => insights(txs, today), [txs, today])
   const [open, setOpen] = useState<Tx | null>(null)
+  const [allAlerts, setAllAlerts] = useState(false)
+  const moreAlerts = alerts.length - 2
   const updated = since(lastRun)
   const quiet = updated.stale ? [] : quietLines(quietAccounts(txs, today, lastRun))
   const bank = bankFreshness(txs, today)
@@ -59,13 +61,18 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     <div class="stack">
       {alerts.length > 0 && (
         <section class="alerts" aria-label="התראות">
-          {alerts.slice(0, 4).map((a) => (
-            <div class="alert-item">
+          {(allAlerts ? alerts : alerts.slice(0, 2)).map((a) => (
+            <div class="alert-item" key={a.id}>
               <Icon name="alert" size={20} />
-              <span>{a.text}</span>
+              <button class="alert-text" onClick={() => setOpen(txs.find((t) => t.id === a.txId) ?? null)}><span>{a.text}</span></button>
               <button class="btn small ghost" onClick={() => ctx.run(async () => ctx.setData(await dismiss(ctx.sheetId, ctx.data, a.id)))}>ראיתי</button>
             </div>
           ))}
+          {moreAlerts > 0 && (
+            <button class="btn link alerts-more" aria-expanded={allAlerts} onClick={() => setAllAlerts(!allAlerts)}>
+              {allAlerts ? 'פחות התראות' : moreAlerts === 1 ? 'עוד התראה אחת' : `עוד ${moreAlerts} התראות`}
+            </button>
+          )}
         </section>
       )}
 

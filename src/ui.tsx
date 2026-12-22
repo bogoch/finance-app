@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { fmt } from './lib/model.ts'
 
 const PATHS: Record<string, string> = {
@@ -55,6 +56,12 @@ export function Card({ children, title, action, class: cls = '' }: { children: C
   )
 }
 
+/** What to show the user when something failed. */
+export const errorText = (e: unknown) => {
+  const { message } = e as Error
+  return message === 'Failed to fetch' ? 'אין חיבור לגיליון. בדוק את האינטרנט ונסה שוב.' : message
+}
+
 /** Scrolls to a section once its screen has rendered, opening it first if it is collapsed. */
 export const scrollToSection = (id: string) =>
   setTimeout(() => {
@@ -63,16 +70,90 @@ export const scrollToSection = (id: string) =>
     el?.scrollIntoView({ behavior: 'smooth' })
   }, 100)
 
+// An open sheet has its own history entry on the same address, so the back button closes it.
+let leaving = false // our history.back() was called and has not landed yet
+
+function leaveEntry() {
+  leaving = true
+  addEventListener('popstate', () => { leaving = false }, { once: true })
+  history.back()
+}
+
+/** Steps over a sheet entry that has no open sheet (after a reload, the forward button, or leaving the screen). */
+export function skipDeadSheetEntry() {
+  if (history.state?.sheet && !leaving && !document.body.classList.contains('sheet-open')) leaveEntry()
+}
+
+const SLIDE_MS = 180 // same as the slide in index.css
+
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ComponentChildren }) {
-  if (!open) return null
+  const [shown, setShown] = useState(open)
+  const panel = useRef<HTMLDivElement>(null)
+  const close = useRef(onClose)
+  close.current = onClose
+  // The content stays as it was while the sheet slides out.
+  const last = useRef({ title, children })
+  if (open) last.current = { title, children }
+
+  useEffect(() => {
+    if (open) return setShown(true)
+    const t = setTimeout(() => setShown(false), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : SLIDE_MS)
+    return () => clearTimeout(t)
+  }, [open])
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const el = panel.current!
+    const opener = document.activeElement as HTMLElement | null
+    const root = document.documentElement
+    if (innerWidth > root.clientWidth) root.style.scrollbarGutter = 'stable' // no sideways jump on desktop
+    document.body.classList.add('sheet-open')
+    el.scrollTop = 0
+    el.focus({ preventScroll: true })
+
+    let own = !leaving
+    const push = () => history.pushState({ sheet: true }, '')
+    if (own) push()
+    const onPop = () => {
+      if (own) return close.current()
+      own = true // the previous sheet's entry is gone only now
+      push()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        close.current()
+      }
+      if (e.key !== 'Tab') return
+      // Tab goes around inside the sheet, and through a message shown above it.
+      const stops = [...el.querySelectorAll<HTMLElement>('button, a[href], input, select'), ...document.querySelectorAll<HTMLElement>('.toast button')].filter((x) => !x.matches(':disabled'))
+      const at = stops.indexOf(document.activeElement as HTMLElement)
+      const next = at < 0 ? (e.shiftKey ? stops.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length
+      e.preventDefault()
+      stops[next]?.focus()
+    }
+    addEventListener('popstate', onPop)
+    addEventListener('keydown', onKey)
+    return () => {
+      removeEventListener('popstate', onPop)
+      removeEventListener('keydown', onKey)
+      document.body.classList.remove('sheet-open')
+      root.style.scrollbarGutter = ''
+      if (own && history.state?.sheet) leaveEntry()
+      if (opener?.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [open])
+
+  if (!open && !shown) return null
   return (
-    <div class="sheet-backdrop" onClick={onClose}>
-      <div class="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+    // The second tap of a double tap (detail 2) lands here and must not close what the first one opened.
+    <div class={`sheet-backdrop ${open ? '' : 'closing'}`} onClick={(e) => { if (e.detail < 2) onClose() }}>
+      <div class="sheet" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={last.current.title} onClick={(e) => e.stopPropagation()}>
         <div class="sheet-head">
-          <h2>{title}</h2>
+          <h2><bdi>{last.current.title}</bdi></h2>
           <button class="icon-btn" aria-label="סגירה" onClick={onClose}><Icon name="close" /></button>
         </div>
-        <div class="sheet-body">{children}</div>
+        <div class="sheet-body">{last.current.children}</div>
       </div>
     </div>
   )
