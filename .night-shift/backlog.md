@@ -10,13 +10,13 @@ value 1-5 · effort S/M/L · risk
 | 05 | Small layout fixes: scroll to top on tab change, singular counts, empty month, 320px breaks, bidi | design | 3 | S | low | building |
 | 06 | Per-card freshness on home (a card that stopped updating is noticed) | bug | 5 | S | low | done |
 | 07 | Offline: precache build, own caches only, update bar, maskable icon, shortcuts | bug | 4 | M | med | building |
-| 08 | Alerts: two at a time, tap opens the transaction | design | 3 | S | low | building |
+| 08 | Alerts: two at a time, tap opens the transaction | design | 3 | S | low | done |
 | 09 | "Why more / less" under the monthly delta | feature | 5 | S | low | done |
 | 10 | Guided triage of everything in "other" | feature | 4 | M | low | building |
 | 11 | Bank file: reminder when old, shortcut from income card, settings order | design | 4 | S | low | building |
 | 12 | Renaming a category keeps its transactions | bug | 3 | M | med | done |
 | 13 | Budget per category | feature | 4 | M | low | building |
-| 14 | "New since you last opened" card | feature | 4 | S | low | |
+| 14 | "New since you last opened" card | feature | 4 | S | low | building |
 | 15 | Desktop layout: two columns in months and settings | design | 2 | M | med | |
 | 16 | "Not a subscription": hide a wrong recurring detection | feature | 3 | S | low | |
 | 17 | Load the Excel reader only on upload; synthetic codes in tests and comments | perf | 2 | S | low | |

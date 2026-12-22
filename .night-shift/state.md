@@ -1,9 +1,8 @@
-## עכשיו (02:56)
-רץ: סיווג מהיר, תקציב לקטגוריה, קובץ בנק, התראות, אופליין, תיקוני תצוגה
-נכנסו: 7 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: חלון עסקה עם בחירת קטגוריה למעלה, ביטול וכפתור חזור
-![](https://raw.githubusercontent.com/bogoch/finance-app/claude/night-shift-2026-12-22/.night-shift/reports/2026-12-22/04/after-sheet-390.jpg)
-בריאות: טסטים 93/93 · build עובר
+## עכשיו (03:00)
+רץ: סיווג מהיר, תקציב לקטגוריה, קובץ בנק, חיובי בנק קבועים, אופליין, תיקוני תצוגה
+נכנסו: 8 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: התראות קצרות, ונגיעה פותחת את העסקה
+בריאות: טסטים 94/94 · build עובר
 הבא בתור: מה חדש מאז שפתחת, "זה לא מנוי", פריסה למחשב
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית `stop`
 
@@ -20,3 +19,4 @@
 - #12 · opus · shipped after 1 fix round · 5ebb94c · 02:54
 - #04 · opus · shipped, review clean first time · 7281d08 · 02:55
 - Moonshot · opus · reviewed: ship after 1 fix round (double-counted bills, shifted salaries). Waits for #19, then its own draft PR.
+- #08 · sonnet→opus · shipped after 1 fix (price first, long merchant names clamp) · c1d994a · 02:55
