@@ -19,22 +19,42 @@ export const setSheetId = (id: string) => localStorage.setItem(SHEET_KEY, id)
 export const clearAll = () => {
   localStorage.removeItem(SHEET_KEY)
   localStorage.removeItem(CACHE_KEY)
+  latest = null
 }
+
+// The newest data in this tab. Writes build on it, not on the data the screen had when it was tapped.
+let latest: Data | null = null
 
 export function cached(): Data | null {
   try {
-    return JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null')
+    latest ??= JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null')
   } catch {
-    return null
+    /* broken cache: load again */
   }
+  return latest
 }
 
-function saveCache(d: Data) {
+function commit(d: Data): Data {
+  latest = d
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(d))
   } catch {
     /* storage full: skip cache */
   }
+  return d
+}
+
+// Everything that writes to the sheet goes through this queue, one job at a time.
+let tail: Promise<unknown> = Promise.resolve()
+let queued = 0 // jobs waiting or running
+let jobs = 0 // jobs ever started, so a load can tell that a write happened meanwhile
+
+export function enqueue<T>(job: () => Promise<T>): Promise<T> {
+  queued++
+  jobs++
+  const p = tail.then(job).finally(() => queued--)
+  tail = p.catch(() => {}) // a failed write must not block the next one
+  return p
 }
 
 function parseSettings(rows: unknown[][]): Settings {
@@ -69,12 +89,12 @@ function lastRunFrom(status: unknown[][] | undefined, rows: unknown[][]): string
   return best
 }
 
-export async function load(sheetId: string): Promise<Data> {
+async function read(sheetId: string): Promise<Data> {
   const token = storedToken()
   if (!token) throw new AuthError('צריך להתחבר.')
   const r = await batchGet(token, sheetId, ['_moneyman!A:L', '_rules!A:B', '_settings!A:B', '_dismissed!A:A', '_status!A:B'])
   if (!r._moneyman) throw new Error('לא מצאתי בגיליון לשונית בשם _moneyman.')
-  const d: Data = {
+  return {
     rows: r._moneyman,
     rules: (r._rules ?? []).slice(1).filter((x) => x[0] && x[1]).map((x) => [String(x[0]), String(x[1])]),
     settings: parseSettings(r._settings ?? []),
@@ -82,8 +102,23 @@ export async function load(sheetId: string): Promise<Data> {
     lastRun: lastRunFrom(r._status, r._moneyman),
     loadedAt: Date.now(),
   }
-  saveCache(d)
-  return d
+}
+
+let reads = 0
+let newest = 0 // number of the latest-started read that was kept
+
+/** Reads the sheet. A read that overlapped a write, or was overtaken by a newer read, may hold old values and is repeated. */
+export async function load(sheetId: string): Promise<Data> {
+  if (!queued) {
+    const before = jobs
+    const n = ++reads
+    const d = await read(sheetId)
+    if (jobs === before && n > newest) {
+      newest = n
+      return commit(d)
+    }
+  }
+  return enqueue(async () => commit(await read(sheetId)))
 }
 
 export function txsOf(d: Data): Tx[] {
@@ -104,62 +139,93 @@ async function freshRules(sheetId: string): Promise<[string, string][]> {
   return (r._rules ?? []).slice(1).filter((x) => x[0] && x[1]).map((x) => [String(x[0]), String(x[1])])
 }
 
-export async function saveRule(sheetId: string, d: Data, merchant: string, category: string): Promise<Data> {
-  const rules = (await freshRules(sheetId)).filter(([m]) => m !== merchant)
-  rules.push([merchant, category])
-  await ensureTab(token(), sheetId, '_rules', ['merchant', 'category'])
-  await overwrite(token(), sheetId, '_rules', [['merchant', 'category'], ...rules])
-  const nd = { ...d, rules }
-  saveCache(nd)
-  return nd
+async function writeRules(sheetId: string, d: Data, change: (rules: [string, string][]) => [string, string][]): Promise<Data> {
+  return enqueue(async () => {
+    const rules = change(await freshRules(sheetId))
+    await ensureTab(token(), sheetId, '_rules', ['merchant', 'category'])
+    await overwrite(token(), sheetId, '_rules', [['merchant', 'category'], ...rules])
+    return commit({ ...(latest ?? d), rules })
+  })
 }
 
-export async function deleteRule(sheetId: string, d: Data, merchant: string): Promise<Data> {
-  const rules = (await freshRules(sheetId)).filter(([m]) => m !== merchant)
-  await ensureTab(token(), sheetId, '_rules', ['merchant', 'category'])
-  await overwrite(token(), sheetId, '_rules', [['merchant', 'category'], ...rules])
-  const nd = { ...d, rules }
-  saveCache(nd)
-  return nd
+export const saveRule = (sheetId: string, d: Data, merchant: string, category: string): Promise<Data> =>
+  writeRules(sheetId, d, (rules) => [...rules.filter(([m]) => m !== merchant), [merchant, category]])
+
+export const deleteRule = (sheetId: string, d: Data, merchant: string): Promise<Data> =>
+  writeRules(sheetId, d, (rules) => rules.filter(([m]) => m !== merchant))
+
+/** Categories that were renamed in place between two versions of the list: old name to new name. */
+function renames(from: string[], to: string[]): Map<string, string> {
+  if (from.length !== to.length) return new Map()
+  return new Map(from.flatMap((c, i): [string, string][] => (!to.includes(c) && !from.includes(to[i]) ? [[c, to[i]]] : [])))
 }
 
-export async function saveSettings(sheetId: string, d: Data, settings: Settings): Promise<Data> {
-  await ensureTab(token(), sheetId, '_settings', ['key', 'value'])
-  await overwrite(token(), sheetId, '_settings', [
-    ['key', 'value'],
-    ['budget', settings.budget ?? ''],
-    ['alertThreshold', settings.alertThreshold],
-    ['categories', JSON.stringify(settings.categories)],
+/**
+ * New content for the _settings tab: the changed keys are updated in place, every other row stays as it is.
+ * shownCategories is the list the user edited; categories added or removed in the sheet since then are kept that way.
+ */
+export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shownCategories: string[]): unknown[][] {
+  const now = parseSettings(rows)
+  const next = { ...now, ...patch }
+  if (patch.categories) {
+    const theirs = renames(shownCategories, now.categories)
+    const mine = renames(shownCategories, patch.categories)
+    const list = [...new Set(patch.categories.map((c) => theirs.get(c) ?? c))]
+      .filter((c) => now.categories.includes(c) || !shownCategories.includes(c))
+    // Renamed again before the first rename was saved: the last name wins.
+    const replaced = [...mine.keys()].map((c) => theirs.get(c))
+    const added = now.categories.filter((c) => !shownCategories.includes(c) && !list.includes(c) && !replaced.includes(c))
+    const at = list.indexOf(OTHER)
+    list.splice(at < 0 ? list.length : at, 0, ...added)
+    next.categories = list
+  }
+  const values = new Map<unknown, unknown>([
+    ['budget', next.budget ?? ''],
+    ['alertThreshold', next.alertThreshold],
+    ['categories', JSON.stringify(next.categories)],
   ])
-  const nd = { ...d, settings }
-  saveCache(nd)
-  return nd
+  const [header = ['key', 'value'], ...body] = rows
+  const out = body.map((r) => (values.has(r[0]) ? [r[0], values.get(r[0]), ...r.slice(2)] : r))
+  for (const [k, v] of values) if (!body.some((r) => r[0] === k)) out.push([k, v])
+  return [header, ...out]
 }
 
-export async function dismiss(sheetId: string, d: Data, id: string): Promise<Data> {
-  await ensureTab(token(), sheetId, '_dismissed', ['alert'])
-  await append(token(), sheetId, '_dismissed', [[id]])
-  const nd = { ...d, dismissed: [...d.dismissed, id] }
-  saveCache(nd)
-  return nd
+export function saveSettings(sheetId: string, d: Data, patch: Partial<Settings>): Promise<Data> {
+  return enqueue(async () => {
+    await ensureTab(token(), sheetId, '_settings', ['key', 'value'])
+    const current = (await batchGet(token(), sheetId, ['_settings!A:Z']))._settings
+    if (!current) throw new Error('לא הצלחתי לקרוא את ההגדרות מהגיליון. נסה שוב.')
+    const rows = mergeSettings(current, patch, d.settings.categories)
+    await overwrite(token(), sheetId, '_settings', rows as (string | number)[][])
+    return commit({ ...(latest ?? d), settings: parseSettings(rows) })
+  })
+}
+
+export function dismiss(sheetId: string, d: Data, id: string): Promise<Data> {
+  return enqueue(async () => {
+    if ((latest ?? d).dismissed.includes(id)) return latest ?? d // second tap on the same alert
+    await ensureTab(token(), sheetId, '_dismissed', ['alert'])
+    await append(token(), sheetId, '_dismissed', [[id]])
+    const cur = latest ?? d
+    return commit({ ...cur, dismissed: [...cur.dismissed, id] })
+  })
 }
 
 /** Appends bank rows that are not in the sheet yet. Returns how many were added. */
-export async function addBankRows(sheetId: string, d: Data, rows: (string | number)[][]): Promise<{ data: Data; added: number; skipped: number }> {
-  // Compare against the sheet as it is now (another device may have uploaded the same file).
-  const latest = await load(sheetId)
-  d = { ...latest, settings: d.settings }
-  const hashIdx = (d.rows[0] ?? []).indexOf('hash')
-  const existing = new Set(d.rows.slice(1).map((r) => String(r[hashIdx] ?? '')))
-  const seenNow = new Set<string>()
-  const fresh = rows.filter((r) => {
-    const h = String(r[6])
-    if (existing.has(h) || seenNow.has(h)) return false
-    seenNow.add(h)
-    return true
+export function addBankRows(sheetId: string, rows: (string | number)[][]): Promise<{ data: Data; added: number; skipped: number }> {
+  return enqueue(async () => {
+    // Compare against the sheet as it is now (another device may have uploaded the same file).
+    const d = await read(sheetId)
+    const hashIdx = (d.rows[0] ?? []).indexOf('hash')
+    const seen = new Set(d.rows.slice(1).map((r) => String(r[hashIdx] ?? '')))
+    const fresh = rows.filter((r) => {
+      const h = String(r[6])
+      if (seen.has(h)) return false
+      seen.add(h)
+      return true
+    })
+    if (fresh.length) await append(token(), sheetId, '_moneyman', fresh)
+    const data = commit({ ...d, rows: [...d.rows, ...fresh.map((r) => r.slice(0, 12))] })
+    return { data, added: fresh.length, skipped: rows.length - fresh.length }
   })
-  if (fresh.length) await append(token(), sheetId, '_moneyman', fresh)
-  const nd = { ...d, rows: [...d.rows, ...fresh.map((r) => r.slice(0, 12))] }
-  saveCache(nd)
-  return { data: nd, added: fresh.length, skipped: rows.length - fresh.length }
 }

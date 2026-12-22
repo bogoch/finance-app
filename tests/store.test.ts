@@ -1,0 +1,224 @@
+import { beforeEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveRule, saveSettings } from '../src/lib/store.ts'
+import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
+import { startScrape } from '../src/lib/github.ts'
+import { DEFAULT_SETTINGS } from '../src/lib/model.ts'
+
+// A tiny in-memory Google Sheet behind fetch. `before` runs ahead of each reply and may delay or fail it.
+let sheet: Record<string, unknown[][]>
+let before: (method: string, path: string) => Promise<void> | void
+const mem = new Map<string, string>()
+Object.defineProperty(globalThis, 'localStorage', {
+  value: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) },
+})
+// Like the real one: a request whose signal aborts is rejected with the signal's reason.
+globalThis.fetch = ((url: string, init: RequestInit = {}) =>
+  Promise.race([answer(url, init), new Promise((_, no) => init.signal?.addEventListener('abort', () => no(init.signal!.reason)))])) as typeof fetch
+async function answer(url: string, init: RequestInit) {
+  const u = new URL(url)
+  const path = decodeURIComponent(u.pathname.replace('/v4/spreadsheets/ID', ''))
+  const method = init.method ?? 'GET'
+  const body = init.body ? JSON.parse(String(init.body)) : null
+  const tab = path.match(/^\/values\/(.+)!/)?.[1] ?? ''
+  // The reply is taken from the sheet when the request arrives; `before` then holds the answer back.
+  let out: unknown = {}
+  if (path === '') out = { sheets: Object.keys(sheet).map((title) => ({ properties: { title } })) }
+  else if (path === ':batchUpdate') {
+    const title = body.requests[0].addSheet.properties.title
+    if (sheet[title]) return new Response('{}', { status: 400 })
+    sheet[title] = []
+  } else if (path.endsWith(':batchGet')) out = { valueRanges: u.searchParams.getAll('ranges').map((r) => ({ values: structuredClone(sheet[r.split('!')[0]]) })) }
+  else if (path.endsWith(':append')) sheet[tab].push(...body.values)
+  else if (path.endsWith(':clear')) sheet[tab].splice(Number(path.match(/!A(\d+)/)![1]) - 1)
+  else if (method === 'GET') out = sheet[tab].length ? { values: sheet[tab] } : {}
+  else if (method === 'PUT') body.values.forEach((r: unknown[], i: number) => (sheet[tab][i] = r))
+  const reply = JSON.stringify(out)
+  await before(method, path)
+  return new Response(reply)
+}
+
+const HEADER = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
+const tick = (ms = 5) => new Promise<void>((r) => setTimeout(r, ms))
+
+beforeEach(() => {
+  clearAll()
+  mem.set('fa.token', JSON.stringify({ access_token: 'fake', expires_at: Date.now() + 3600_000 }))
+  sheet = { _moneyman: [HEADER] }
+  before = () => {}
+})
+
+test('queue runs jobs one at a time, in order, and survives a failed one', async () => {
+  const log: string[] = []
+  const job = (name: string, fail = false) => async () => {
+    log.push(`${name}+`)
+    await tick()
+    log.push(`${name}-`)
+    if (fail) throw new Error(name)
+    return name
+  }
+  const all = await Promise.allSettled([enqueue(job('a')), enqueue(job('b', true)), enqueue(job('c'))])
+  assert.deepEqual(log, ['a+', 'a-', 'b+', 'b-', 'c+', 'c-'])
+  assert.deepEqual(all.map((r) => r.status), ['fulfilled', 'rejected', 'fulfilled'])
+})
+
+test('two quick dismissals from the same screen data are both kept, and a repeated one is written once', async () => {
+  const d = await load('ID')
+  const [, , last] = await Promise.all([dismiss('ID', d, 'a'), dismiss('ID', d, 'b'), dismiss('ID', d, 'a')])
+  assert.deepEqual(last.dismissed, ['a', 'b'])
+  assert.deepEqual(cached()!.dismissed, ['a', 'b'])
+  assert.deepEqual(sheet._dismissed, [['alert'], ['a'], ['b']])
+})
+
+test('different writes from the same screen data do not undo each other', async () => {
+  const d = await load('ID')
+  await Promise.all([saveRule('ID', d, 'm1', 'סופר'), dismiss('ID', d, 'a'), saveSettings('ID', d, { budget: 5000 }), saveRule('ID', d, 'm2', 'דלק'), deleteRule('ID', d, 'm1')])
+  const c = cached()!
+  assert.deepEqual(c.rules, [['m2', 'דלק']])
+  assert.deepEqual(c.dismissed, ['a'])
+  assert.equal(c.settings.budget, 5000)
+  const fresh = await load('ID')
+  assert.deepEqual([fresh.rules, fresh.dismissed, fresh.settings], [c.rules, c.dismissed, c.settings])
+})
+
+test('a slow refresh that started before a write does not bring back the old values', async () => {
+  const d = await load('ID')
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  let first = true
+  before = (_, path) => {
+    if (!path.endsWith(':batchGet') || !first) return
+    first = false
+    return held
+  }
+  const refresh = load('ID') // its answer is already old when it arrives
+  await tick()
+  const bank = toSheetRows([{ date: '2026-12-01', amount: -200, description: 'x', reference: '1', hash: 'h1' }], '2026-12-22')
+  await Promise.all([saveRule('ID', d, 'm', 'סופר'), dismiss('ID', d, 'a'), addBankRows('ID', bank)])
+  release()
+  for (const r of [await refresh, cached()!]) {
+    assert.deepEqual(r.rules, [['m', 'סופר']])
+    assert.deepEqual(r.dismissed, ['a'])
+    assert.equal(r.rows.length, 2)
+  }
+})
+
+test('a refresh that starts in the middle of a write waits for it', async () => {
+  const d = await load('ID')
+  before = (method) => (method === 'POST' ? tick(20) : undefined)
+  const write = dismiss('ID', d, 'a')
+  await tick()
+  assert.deepEqual((await load('ID')).dismissed, ['a'])
+  await write
+  assert.deepEqual(cached()!.dismissed, ['a'])
+})
+
+test('the same bank file uploaded twice in parallel is added once', async () => {
+  const file = [['תאריך', 'תיאור', 'אסמכתא', 'חובה', 'זכות'], ['01/12/2026', 'כספומט', '77', 200, ''], ['01/12/2026', 'כספומט', '77', 200, '']]
+  const rows = toSheetRows(parseBankSheet(file), '2026-12-22')
+  const res = await Promise.all([addBankRows('ID', rows), addBankRows('ID', rows)])
+  assert.deepEqual(res.map((r) => [r.added, r.skipped]), [[2, 0], [0, 2]])
+  assert.equal(sheet._moneyman.length, 3)
+})
+
+test('identical bank rows in one file get numbered hashes, and the first keeps the plain one', () => {
+  const head = ['תאריך', 'תיאור', 'אסמכתא', 'חובה', 'זכות']
+  const row = ['01/12/2026', 'כספומט', '77', 200, '']
+  const one = parseBankSheet([head, row])[0].hash
+  assert.equal(one.includes('#'), false)
+  const other = ['02/12/2026', 'כספומט', '77', 200, '']
+  const hashes = parseBankSheet([head, row, other, row, row]).map((r) => r.hash)
+  assert.deepEqual([hashes[0], hashes[2], hashes[3]], [one, `${one}#2`, `${one}#3`])
+  assert.equal(hashes[1].includes('#'), false)
+})
+
+test('settings merge keeps unknown keys and only touches what changed', () => {
+  const rows = [['key', 'value'], ['future', 'x', 'note'], ['budget', 4000], ['alertThreshold', 700]]
+  const cats = JSON.stringify(DEFAULT_SETTINGS.categories)
+  assert.deepEqual(mergeSettings(rows, { budget: null }, DEFAULT_SETTINGS.categories), [
+    ['key', 'value'], ['future', 'x', 'note'], ['budget', ''], ['alertThreshold', 700], ['categories', cats],
+  ])
+  assert.deepEqual(mergeSettings([], { budget: 1 }, [])[0], ['key', 'value'])
+})
+
+test('settings merge keeps categories added or removed since the screen was drawn', () => {
+  const merge = (now: string[], next: string[], shown: string[]) =>
+    JSON.parse(String(mergeSettings([['key', 'value'], ['categories', JSON.stringify(now)]], { categories: next }, shown).find((r) => r[0] === 'categories')![1]))
+  assert.deepEqual(merge(['א', 'ב', 'חדש', 'אחר'], ['ב', 'אחר'], ['א', 'ב', 'אחר']), ['ב', 'חדש', 'אחר'])
+  assert.deepEqual(merge(['ב', 'אחר'], ['א', 'ב', 'ג', 'אחר'], ['א', 'ב', 'אחר']), ['ב', 'ג', 'אחר'])
+  assert.deepEqual(merge(['א', 'ב', 'אחר'], ['ב', 'א', 'אחר'], ['א', 'ב', 'אחר']), ['ב', 'א', 'אחר'])
+})
+
+test('saving settings fails without writing when the tab cannot be read again', async () => {
+  const d = await load('ID')
+  sheet._settings = [['key', 'value'], ['future', 'x'], ['budget', 4000]]
+  const writes: string[] = []
+  before = (method, path) => {
+    if (method !== 'GET') writes.push(path)
+    if (path.endsWith(':batchGet')) throw new TypeError('network')
+  }
+  await assert.rejects(saveSettings('ID', d, { budget: 1 }))
+  assert.deepEqual(writes, [])
+  assert.deepEqual(sheet._settings[2], ['budget', 4000])
+})
+
+test('two quick renames keep their places, and renaming the same category twice keeps the last name', () => {
+  const merge = (now: string[], next: string[], shown: string[]) =>
+    JSON.parse(String(mergeSettings([['key', 'value'], ['categories', JSON.stringify(now)]], { categories: next }, shown).find((r) => r[0] === 'categories')![1]))
+  const shown = ['א', 'ב', 'ג', 'אחר']
+  assert.deepEqual(merge(['א1', 'ב', 'ג', 'אחר'], ['א', 'ב1', 'ג', 'אחר'], shown), ['א1', 'ב1', 'ג', 'אחר'])
+  assert.deepEqual(merge(['א1', 'ב', 'ג', 'אחר'], ['א2', 'ב', 'ג', 'אחר'], shown), ['א2', 'ב', 'ג', 'אחר'])
+})
+
+test('a request that never answers times out, and later writes go through', async (t) => {
+  const d = await load('ID')
+  const asked: number[] = []
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    asked.push(ms)
+    const c = new AbortController()
+    setTimeout(() => c.abort(new DOMException('timeout', 'TimeoutError')), 20)
+    return c.signal
+  })
+  let hang = true
+  before = () => {
+    if (!hang) return
+    hang = false // only one request hangs
+    return new Promise(() => {})
+  }
+  const stuck = dismiss('ID', d, 'a')
+  const next = dismiss('ID', d, 'b')
+  await assert.rejects(stuck, /הגיליון לא הגיב בזמן/)
+  assert.deepEqual((await next).dismissed, ['b'])
+  assert.ok(asked.every((ms) => ms === 45_000))
+  hang = true
+  mem.set('fa.ghToken', 'fake')
+  await assert.rejects(startScrape(), /GitHub לא הגיב בזמן/)
+  mem.delete('fa.ghToken')
+})
+
+test('a slow older refresh does not overwrite a newer one', async () => {
+  let release = () => {}
+  const held = new Promise<void>((r) => (release = r))
+  let first = true
+  before = (_, path) => {
+    if (!path.endsWith(':batchGet') || !first) return
+    first = false
+    return held
+  }
+  const old = load('ID')
+  await tick()
+  sheet._moneyman.push(['01/12/2026', -5])
+  assert.equal((await load('ID')).rows.length, 2)
+  release()
+  assert.equal((await old).rows.length, 2)
+  assert.equal(cached()!.rows.length, 2)
+})
+
+test('a tab left without a header gets one before the first row', async () => {
+  const d = await load('ID')
+  sheet._dismissed = []
+  await dismiss('ID', d, 'a')
+  await dismiss('ID', d, 'b')
+  assert.deepEqual(sheet._dismissed, [['alert'], ['a'], ['b']])
+  assert.deepEqual((await load('ID')).dismissed, ['a', 'b'])
+})
