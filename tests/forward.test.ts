@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { rowsToTxs } from '../src/lib/model.ts'
 import { expectedCharges, findRecurring } from '../src/lib/recurring.ts'
-import { forward, forwardMonths, median, roundEst, yearlySaving, type Forward } from '../src/lib/forward.ts'
+import { forward, forwardMonths, leftOut, median, roundEst, yearlySaving, type Forward } from '../src/lib/forward.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
 let n = 0
@@ -168,6 +168,8 @@ test('income: bank months without any income fall back to the budget, or to noth
   assert.equal(make(bankOnly(M), TODAY, 3000).bank, 'no-income')
   assert.equal(make(base([]), TODAY, 3000).bank, 'none')
   assert.equal(make(base()).bank, 'ok')
+  assert.deepEqual(leftOut(make(base([]))), { name: null, more: 0 })
+  assert.equal(leftOut(make(base())), null)
 })
 
 test('a bigger first payment still due this month uses its own amount', () => {
@@ -196,4 +198,7 @@ test('the recurring screen and the forward view agree about a rent from an old b
   assert.deepEqual([fresh.basis, forwardMonths(fresh)[0].fixed], ['income', 4050])
   const old = make(rows, '2027-03-20')
   assert.deepEqual([old.basis, old.bank, names(old.unknown), forwardMonths(old)[1].fixed], [null, 'stale', ['שכר דירה'], 50])
+  assert.deepEqual(leftOut(old), { name: 'שכר דירה', more: 0 })
+  const two = make([...rows, ...['09', '10', '11'].map((m) => b(`15/${m}/2026`, -200, 'חברת החשמל'))], '2027-03-20')
+  assert.deepEqual(leftOut(two), { name: 'שכר דירה', more: 1 })
 })

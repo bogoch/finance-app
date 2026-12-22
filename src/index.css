@@ -423,6 +423,7 @@ ol.steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; }
 .fw-tabs a { display: grid; place-items: center; min-block-size: 44px; border-radius: 10px; color: var(--text-2); text-decoration: none; }
 .fw-tabs a[aria-current] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow); }
 .fw-link { color: var(--brand); }
+.fw-up { padding-inline: 0; }
 .fw-card { padding: 20px; }
 .fw-head .money { font-variant-numeric: normal; }
 .fw-sub { color: var(--text-2); font-size: 0.95rem; }

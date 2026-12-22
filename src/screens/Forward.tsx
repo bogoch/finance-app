@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Tx } from '../lib/model.ts'
-import { forward, forwardMonths, roundEst, yearlySaving, type Forward as View, type ForwardMonth } from '../lib/forward.ts'
+import { forward, forwardMonths, leftOut, roundEst, yearlySaving, type Forward as View, type ForwardMonth } from '../lib/forward.ts'
 import { Card, Icon, Money, monthName, scrollToSection, todayIso } from '../ui.tsx'
 
 /** Switch between what is charged now and the months ahead. Both are the "קבועים" tab. */
@@ -88,12 +88,15 @@ function Ahead({ view }: { view: View }) {
         {view.basis === null && (
           <Card title="חסרה ההכנסה">
             <p class="muted">{noIncome(view.bank)}. לכן רואים כאן רק מה תפוס. כדי לראות גם כמה נשאר פנוי, מעלים קובץ בנק עדכני עם המשכורת, או קובעים תקציב חודשי. שניהם בהגדרות.</p>
-            <a class="btn ghost" href="#/settings">להעלאת קובץ בנק או לתקציב</a>
+            <a class="btn ghost fw-up" href="#/settings">להעלאת קובץ בנק או לתקציב</a>
           </Card>
         )}
         {view.unknown.length > 0 && (
           <Card title="מחכים לקובץ בנק חדש">
-            <p class="muted">קובץ הבנק האחרון ישן, אז החיובים האלה לא נספרים כאן: {view.unknown.map((r, i) => <>{i > 0 && ', '}<bdi>{r.name}</bdi> (<Money value={r.amount} />)</>)}.</p>
+            <ul class="rec-list">
+              {view.unknown.map((r) => <li class="fw-plan"><span class="rec-main"><span class="rec-name"><bdi>{r.name}</bdi></span></span><Money value={r.amount} /></li>)}
+            </ul>
+            {view.basis !== null && <a class="btn ghost fw-up" href="#/settings" onClick={() => scrollToSection('bank-upload')}>להעלאת קובץ בנק</a>}
           </Card>
         )}
         <Card title="מתי משהו מתפנה">
@@ -165,6 +168,7 @@ function Headline({ view, m, before, simulated, current }: { view: View; m: Forw
     : m.free < 0 ? `${where} יחסרו לך בערך`
     : view.basis === 'budget' ? `${where} יישארו לך מהתקציב בערך`
     : `${where} יישארו לך בערך`
+  const missing = leftOut(view) // then the share would be too low, so it isn't shown
   const share = view.income ? Math.round((taken / view.income) * 100) : null
   return (
     <div class="fw-head">
@@ -175,12 +179,19 @@ function Headline({ view, m, before, simulated, current }: { view: View; m: Forw
           <><span class="fw-tag">סימולציה</span> {before.free < 0 ? 'בלי ביטולים היו חסרים' : 'בלי ביטולים היו נשארים'} <Est value={Math.abs(before.free)} /></>
         ) : simulated && !current ? (
           <><span class="fw-tag">סימולציה</span> בלי ביטולים היו תפוסים <Est value={before.fixed + before.installments} /></>
-        ) : share === null ? 'במנויים, בחשבונות ובתשלומים'
+        ) : missing ? null
+        : share === null ? 'במנויים, בחשבונות ובתשלומים'
         : share > 100 ? <>המנויים, החשבונות והתשלומים גדולים מ{view.basis === 'budget' ? 'התקציב' : 'ההכנסה'}</>
         : <><span class="money"><bdi dir="ltr">{share}%</bdi></span> מ{view.basis === 'budget' ? 'התקציב' : 'ההכנסה'} כבר תפוסים לפני שקנית משהו</>}
       </p>
+      {missing && <p class="fw-sub"><LeftOut {...missing} /></p>}
     </div>
   )
+}
+
+function LeftOut({ name, more }: { name: string | null; more: number }) {
+  if (name === null) return <>לא כולל חיובים מהבנק, כמו שכר דירה</>
+  return <>לא כולל <bdi>{name}</bdi>{more === 1 ? ' ועוד חיוב' : more > 1 ? ` ועוד ${more} חיובים` : ''} מהבנק: הקובץ ישן</>
 }
 
 /** Stacked columns, this month on the right. Real buttons: tapping one shows its month above and below. */

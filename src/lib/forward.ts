@@ -43,6 +43,15 @@ export const roundEst = (n: number) => Math.round(n / 10) * 10 || 0
 export const yearlySaving = (items: Recurring[], off: ReadonlySet<string>) =>
   items.filter((r) => off.has(r.merchant)).reduce((s, r) => s + r.amount, 0) * 12
 
+/**
+ * Bank charges that are missing from the numbers: the biggest one by name and how many more there are,
+ * or no name at all when there was never a bank file. null when nothing is left out.
+ */
+export function leftOut(f: Pick<Forward, 'bank' | 'unknown'>): { name: string | null; more: number } | null {
+  if (f.unknown.length) return { name: f.unknown[0].name, more: f.unknown.length - 1 }
+  return f.bank === 'none' ? { name: null, more: 0 } : null
+}
+
 /** First month a plan still has to be paid in. */
 const firstUnpaid = (p: Installment) => addMonths(p.endMonth, p.paid - p.total + 1)
 
