@@ -1,6 +1,7 @@
 // Loads everything from the sheet, keeps a local cache, and writes changes back.
 import { batchGet, append, ensureTab, overwrite, storedToken, AuthError } from './google.ts'
 import { DEFAULT_SETTINGS, NON_SPENDING, OTHER, categoryResolver, rowsToTxs, parseDate, type Settings, type Tx } from './model.ts'
+import { VISIT_KEY } from './visit.ts'
 
 const SHEET_KEY = 'fa.sheetId'
 const CACHE_KEY = 'fa.cache'
@@ -19,6 +20,7 @@ export const setSheetId = (id: string) => localStorage.setItem(SHEET_KEY, id)
 export const clearAll = () => {
   localStorage.removeItem(SHEET_KEY)
   localStorage.removeItem(CACHE_KEY)
+  localStorage.removeItem(VISIT_KEY)
   latest = null
 }
 

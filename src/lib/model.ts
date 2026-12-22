@@ -12,6 +12,7 @@ export type Tx = {
   merchant: string // normalized description, the key for category rules
   source: 'card' | 'bank'
   category: string
+  added: string // the day the row was added to the sheet, YYYY-MM-DD; empty when unknown
   time: number | null // exact purchase time when the card company sends one (ms)
 }
 
@@ -222,6 +223,7 @@ export function rowsToTxs(values: unknown[][], rules: Map<string, string>): Tx[]
     account: col('account'),
     hash: col('hash'),
     by: col('scraped by'),
+    added: col('scraped at'),
   }
   const out: Tx[] = []
   values.slice(1).forEach((r, i) => {
@@ -240,6 +242,7 @@ export function rowsToTxs(values: unknown[][], rules: Map<string, string>): Tx[]
       account: String(r[c.account] ?? ''),
       merchant: normalizeMerchant(description),
       source,
+      added: parseDate(r[c.added]) ?? '',
       time: timeFromHash(String(r[c.hash] ?? '')),
     }
     out.push({ ...base, category: categorize(base, rules) })
