@@ -447,7 +447,7 @@ export function insights(all: Tx[], today: string): Insight[] {
   return out
 }
 
-export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: string; date: string }
+export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: string; date: string; txId: string }
 
 export const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
 
@@ -520,7 +520,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
     const list = same.filter((t, i) => same.some((o, j) => j !== i && (t.time === null || o.time === null || Math.abs(t.time - o.time) <= 600_000)))
     if (list.length > 1 && -list[0].amount >= 20) {
       const t = list[0]
-      alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${displayName(t.description)} באותו יום` })
+      alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, txId: t.id, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${displayName(t.description)} באותו יום` })
     }
   }
 
@@ -532,7 +532,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
       (o) => o.merchant === t.merchant && o.date < t.date && daysBetween(o.date, t.date) >= 7 && daysBetween(o.date, t.date) <= 70 && Math.abs(o.amount - t.amount) <= -t.amount * 0.15,
     )
     if (-t.amount >= threshold && daysBetween(t.date, today) <= 30 && !regular) {
-      alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${displayName(t.description)}` })
+      alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, txId: t.id, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${displayName(t.description)}` })
     }
   }
 
@@ -557,7 +557,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
     if (daySpread(run.map((t) => Number(t.date.slice(8, 10)))) > 6) continue
     const prev = before[before.length - 1]
     if (-b.amount >= hi * 1.05 && -b.amount - hi >= 3) {
-      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, text: `המנוי ב-${displayName(b.description)} התייקר: ₪${fmt(-prev.amount)} ← ₪${fmt(-b.amount)}` })
+      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, txId: b.id, text: `המנוי ב-${displayName(b.description)} התייקר: ₪${fmt(-prev.amount)} ← ₪${fmt(-b.amount)}` })
     }
   }
   return alerts.sort((x, y) => (x.date < y.date ? 1 : -1))
