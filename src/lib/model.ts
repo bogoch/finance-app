@@ -711,9 +711,25 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
 }
 
 export function fmt(n: number): string {
+  if (Math.abs(n) < 0.005) n = 0 // never "-0"
   const whole = Math.abs(n) >= 1000 || Number.isInteger(n)
   return n.toLocaleString('he-IL', { maximumFractionDigits: whole ? 0 : 2, minimumFractionDigits: whole ? 0 : 2 })
 }
+
+/** A counted noun: Hebrew says "one" in words ("עסקה אחת"), so it gets its own phrase. */
+export const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`)
+
+/** The badge comparing a month to an average: a percent, "פי N" for huge jumps, "חדש" from practically nothing. */
+export function changeLabel(now: number, avg: number): { up: boolean; text: string; ltr: boolean } | null {
+  if (avg < 10) return now >= 10 ? { up: true, text: 'חדש', ltr: false } : null
+  const diff = (now - avg) / avg
+  if (Math.abs(diff) < 0.15) return null
+  if (diff > 3) return { up: true, text: `פי ${Math.round(now / avg)}`, ltr: false }
+  return { up: diff > 0, text: `${diff > 0 ? '+' : '-'}${Math.round(Math.abs(diff) * 100)}%`, ltr: true }
+}
+
+/** A merchant name with any Hebrew in it reads right to left, even when it starts in English. */
+export const nameDir = (name: string): 'rtl' | undefined => (/[\u05d0-\u05ea]/.test(name) ? 'rtl' : undefined)
 
 export const BANK_REMIND_DAYS = 35
 

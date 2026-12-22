@@ -1,9 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { NON_SPENDING, OTHER, displayName, merchantKey, monthKey, pickable, spend, upTo, ruleKey, type Tx } from '../lib/model.ts'
-import { saveRules, cached, enqueue, ruleOf } from '../lib/store.ts'
+import { NON_SPENDING, count, displayName, merchantKey, monthKey, spend, upTo, ruleKey, type Tx, OTHER, pickable } from '../lib/model.ts'
+import { cached, enqueue, saveRules, ruleOf } from '../lib/store.ts'
+import { Icon, Money, Name, Sheet, Total, catColor, dayLabel, monthName, todayIso } from '../ui.tsx'
 import { triageItems, type TriageItem } from '../lib/triage.ts'
-import { Icon, Money, Sheet, Total, catColor, dayLabel, monthName, todayIso } from '../ui.tsx'
 import { TriageRun, isOnTheWay, triageLabel } from './Triage.tsx'
 
 export function TxRow({ tx, cats, onClick }: { tx: Tx; cats: string[]; onClick?: () => void }) {
@@ -14,7 +14,7 @@ export function TxRow({ tx, cats, onClick }: { tx: Tx; cats: string[]; onClick?:
       <Tag class="tx-row" onClick={onClick}>
         <i class="dot" style={{ background: NON_SPENDING.has(tx.category) ? '#94a3b8' : catColor(tx.category, cats) }} />
         <span class="tx-main">
-          <span class="tx-desc"><bdi>{displayName(tx.description)}</bdi></span>
+          <span class="tx-desc"><Name>{displayName(tx.description)}</Name></span>
           <span class="tx-sub">
             {tx.category}
             {inst && ` · תשלום ${inst[1]} מתוך ${inst[2]}`}
@@ -111,12 +111,15 @@ export function Transactions({ ctx, txs, initialCategory: query, initialMonth = 
             {accounts.map((a) => <option value={a}>{a === 'בנק' ? 'בנק' : `כרטיס ${a}`}</option>)}
           </select>
         </div>
-        <p class="muted small">{list.length} עסקאות · סך הוצאות <Total value={total} />{Math.abs(later) >= 0.01 && <> · ועוד <Total value={later} /> בתאריכים הבאים</>}</p>
+        <p class="muted small">{count(list.length, 'עסקה אחת', 'עסקאות')} · סך הוצאות <Total value={total} />{Math.abs(later) >= 0.01 && <> · ועוד <Total value={later} /> בתאריכים הבאים</>}</p>
       </div>
 
       {waiting.length > 0 && <button class="btn primary big" onClick={() => setRun(waiting)}>{triageLabel(waiting.length)}</button>}
 
       {groups.length === 0 && <p class="muted center">לא נמצאו עסקאות.</p>}
+      {groups.length === 0 && (q || merchant || month || cat || account) && (
+        <button class="btn ghost more" onClick={() => { setQ(''); setMonth(''); setCat(''); setAccount('') }}>ניקוי הסינון</button>
+      )}
       {groups.map(([date, items]) => (
         <section class="day-group">
           <h3>
@@ -130,7 +133,7 @@ export function Transactions({ ctx, txs, initialCategory: query, initialMonth = 
       ))}
 
       {list.length > limit && (
-        <button class="btn ghost more" onClick={() => setLimit(limit + 200)}>הצג עוד {Math.min(200, list.length - limit)} עסקאות</button>
+        <button class="btn ghost more" onClick={() => setLimit(limit + 200)}>{list.length - limit === 1 ? 'הצג עוד עסקה אחת' : `הצג עוד ${Math.min(200, list.length - limit)} עסקאות`}</button>
       )}
       <TxSheet tx={open} txs={txs} ctx={ctx} onClose={() => setOpen(null)} onShowAll={(name) => { setQ(name); setMonth(''); setCat(''); setAccount(''); setOpen(null) }} />
       <Sheet open={!!run} onClose={() => setRun(null)} title="סיווג מהיר">
@@ -199,7 +202,7 @@ function TxDetails({ tx, txs, cats, saving, onChoose, onShowAll }: {
 
       <div class="picker">
         <h3>קטגוריה <span class="muted small" role="status">{saving && 'שומר...'}</span></h3>
-        <p class="muted small">הבחירה תחול על כל {tx.amount > 0 ? 'הזיכויים וההכנסות' : 'החיובים'} של <b><bdi>{name}</bdi></b>, גם בעתיד.</p>
+        <p class="muted small">הבחירה תחול על כל {tx.amount > 0 ? 'הזיכויים וההכנסות' : 'החיובים'} של <b><Name>{name}</Name></b>, גם בעתיד.</p>
         <div class="chips">
           {ordered.map((c) => (
             <button
@@ -219,14 +222,14 @@ function TxDetails({ tx, txs, cats, saving, onChoose, onShowAll }: {
       <dl class="details">
         <dt>תאריך</dt><dd>{dayLabel(tx.date, today)}</dd>
         <dt>חשבון</dt><dd>{tx.account === 'בנק' ? 'בנק' : `כרטיס ${tx.account}`}</dd>
-        {tx.description.trim() !== name && <><dt>שם מקורי</dt><dd><bdi>{tx.description}</bdi></dd></>}
+        {tx.description.trim() !== name && <><dt>שם מקורי</dt><dd><Name>{tx.description}</Name></dd></>}
         {tx.memo && <><dt>הערה</dt><dd>{tx.memo}</dd></>}
         {tx.cardCategory && <><dt>קטגוריה של חברת האשראי</dt><dd>{tx.cardCategory}</dd></>}
       </dl>
 
       {same.length > 1 && (
         <div class="merchant-box">
-          <h3>ב-<bdi>{name}</bdi></h3>
+          <h3>ב-<Name>{name}</Name></h3>
           <div class="stats">
             <span><b>{same.length}</b> עסקאות</span>
             <span><b><Money value={Math.round(spent)} /></b> בסך הכל</span>

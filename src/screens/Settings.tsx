@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { COMPANIES, OTHER, companyOf, displayName, quietAccounts, spend, upTo, bankFreshness, parseRuleKey, type Settings, type Tx, categoryNameError, categoryResolver, cleanCategoryName, renameError } from '../lib/model.ts'
+import { COMPANIES, OTHER, companyOf, count, displayName, quietAccounts, spend, upTo, parseRuleKey, type Settings, type Tx, categoryNameError, categoryResolver, cleanCategoryName, renameError, bankFreshness } from '../lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
-import { Card, Icon, Total, catColor, errorText, shortDate, since, todayIso, Money } from '../ui.tsx'
+import { Card, Icon, Name, Total, catColor, since, todayIso, errorText, shortDate, Money } from '../ui.tsx'
 import { AuthError } from '../lib/google.ts'
 import { getGhToken, setGhToken, testToken } from '../lib/github.ts'
 
@@ -147,7 +147,7 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
             return <li>
               <span class="cat-label">
                 <i class="dot" style={{ background: catColor(c, s.categories) }} />
-                <span><bdi>{name}</bdi> <span class="muted small">{moneyIn && '· זיכויים והכנסות '}· {c}</span></span>
+                <span><Name>{name}</Name> <span class="muted small">{moneyIn && '· זיכויים והכנסות '}· {c}</span></span>
               </span>
               <button class="icon-btn small danger" aria-label={`מחיקת הכלל של ${name}${moneyIn ? ' (זיכויים והכנסות)' : ''}`} onClick={() => ctx.run(async () => ctx.setData(await deleteRule(ctx.sheetId, ctx.data, key)))}><Icon name="trash" size={18} /></button>
             </li>
@@ -160,7 +160,7 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       <GitHubCard />
 
       <Card title="חשבון">
-        <p class="muted small">{txs.length} עסקאות בגיליון · סך הכל הוצאות <Total value={Math.round(spend(upTo(txs, todayIso())))} /></p>
+        <p class="muted small">{count(txs.length, 'עסקה אחת', 'עסקאות')} בגיליון · סך הכל הוצאות <Total value={Math.round(spend(upTo(txs, todayIso())))} /></p>
         <div class="action-row">
           <button class="btn" onClick={() => dispatchEvent(new Event('fa:signout'))}>התנתקות מ-Google</button>
           <button class="btn danger" onClick={() => { if (confirm('לנתק את הגיליון מהאפליקציה בטלפון הזה? הנתונים בגיליון לא יימחקו.')) { clearAll(); location.reload() } }}>ניתוק הגיליון</button>
@@ -210,7 +210,7 @@ function BankCard({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   return (
     <div id="bank-upload">
       <Card title="העלאת קובץ בנק">
-        <p>{bank ? `הנתונים מהבנק: עד ${shortDate(bank.last)} (${bank.count} תנועות)` : 'עוד לא הועלה קובץ מהבנק.'}</p>
+        <p>{bank ? `הנתונים מהבנק: עד ${shortDate(bank.last)} (${count(bank.count, 'תנועה אחת', 'תנועות')})` : 'עוד לא הועלה קובץ מהבנק.'}</p>
         <p class="muted small">
           באתר אוצר החייל: עובר ושב ← תנועות בחשבון ← ייצוא ל-Excel. תנועות שכבר הועלו לא יוכפלו. חיובי כרטיסי אשראי מהבנק מסומנים "חיוב כרטיס" ולא נספרים פעמיים.
         </p>
@@ -329,7 +329,7 @@ function AccountsCard({ txs, lastRun }: { txs: Tx[]; lastRun: string | null }) {
               <li>
                 <span class="acc-name">{acc === 'בנק' ? 'בנק' : `כרטיס ${acc}`}{r.company && <span class="muted small"> · {r.company}</span>}</span>
                 <span class={`acc-meta ${stale ? 'warn' : ''}`}>
-                  {stale && <Icon name="alert" size={14} />} {r.count} עסקאות · אחרונה {age <= 0 ? 'היום' : age === 1 ? 'אתמול' : `לפני ${age} ימים`}
+                  {stale && <Icon name="alert" size={14} />} {count(r.count, 'עסקה אחת', 'עסקאות')} · אחרונה {age <= 0 ? 'היום' : age === 1 ? 'אתמול' : `לפני ${age} ימים`}
                 </span>
               </li>
             )

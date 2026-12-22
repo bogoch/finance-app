@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from 'preact/hooks'
+import { useMemo, useState, useRef } from 'preact/hooks'
+import { count, type Tx } from '../lib/model.ts'
+import { expectedCharges, findInstallments, findRecurring, type Recurring as Rec, hiddenRecurring } from '../lib/recurring.ts'
+import { Card, Money, Name, Sheet, catColor, monthName, shortDate, todayIso, Icon } from '../ui.tsx'
 import type { Ctx, Toast } from '../App.tsx'
-import type { Tx } from '../lib/model.ts'
-import { expectedCharges, findInstallments, findRecurring, hiddenRecurring, type Recurring as Rec } from '../lib/recurring.ts'
-import { Card, Icon, Money, Sheet, catColor, monthName, shortDate, todayIso } from '../ui.tsx'
 
 export function Recurring({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const { categories: cats, notRecurring } = ctx.data.settings
@@ -39,13 +39,13 @@ export function Recurring({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         <p class="eyebrow">חיובים קבועים בכל חודש</p>
         <p class="hero-amount"><Money value={Math.round(monthly)} /></p>
         <p class="delta-sub">
-          בערך <Money value={monthly * 12} /> בשנה · {active.length} מנויים וחשבונות{plans.length ? ` · ${plans.length} עסקאות בתשלומים` : ''}
+          בערך <Money value={monthly * 12} /> בשנה · {count(active.length, 'מנוי או חשבון אחד', 'מנויים וחשבונות')}{plans.length ? ` · ${count(plans.length, 'עסקה אחת בתשלומים', 'עסקאות בתשלומים')}` : ''}
         </p>
         {upcoming.length > 0 && (
           <div class="upcoming">
             <span class="muted small">החיובים הבאים</span>
             {upcoming.map((r) => (
-              <span class="up-chip"><b>{r.late && 'היה צפוי ב-'}{shortDate(r.next)}</b> <bdi>{r.name}</bdi> <Money value={r.amount} /></span>
+              <span class="up-chip"><b>{r.late && 'היה צפוי ב-'}{shortDate(r.next)}</b> <Name>{r.name}</Name> <Money value={r.amount} /></span>
             ))}
           </div>
         )}
@@ -73,7 +73,7 @@ export function Recurring({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
                 {plans.map((p) => (
                   <li class="plan">
                     <div class="rec-top">
-                      <span class="rec-name"><i class="dot" style={{ background: catColor(p.category, cats) }} /><bdi>{p.name}</bdi></span>
+                      <span class="rec-name"><i class="dot" style={{ background: catColor(p.category, cats) }} /><Name>{p.name}</Name></span>
                       <Money value={p.amount} />
                     </div>
                     <div class="bar thin"><span class="fill" style={{ inlineSize: `${(p.paid / p.total) * 100}%` }} /></div>
@@ -113,7 +113,7 @@ export function Recurring({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           <ul class="rec-list">
             {hidden.map((h) => (
               <li key={h.merchant}>
-                <span class="rec-main"><bdi>{h.name}</bdi></span>
+                <span class="rec-main"><Name>{h.name}</Name></span>
                 <button class="btn ghost" aria-label={`החזר לקבועים: ${h.name}`} onClick={() => restore(h.merchant)}>החזר</button>
               </li>
             ))}
@@ -154,7 +154,7 @@ function RecRow({ r, cats, onClick, muted = false }: { r: Rec; cats: string[]; o
     <li>
       <button class={`rec-row ${muted ? 'muted-row' : ''}`} onClick={onClick}>
         <span class="rec-main">
-          <span class="rec-name"><i class="dot" style={{ background: catColor(r.category, cats) }} /><bdi>{r.name}</bdi></span>
+          <span class="rec-name"><i class="dot" style={{ background: catColor(r.category, cats) }} /><Name>{r.name}</Name></span>
           <span class="tx-sub">
             {r.late ? `היה צפוי ב-${shortDate(r.next)}` : r.active ? `בערך ב-${r.day} לחודש` : `חויב לאחרונה ב-${shortDate(r.last)}`} · {r.months} חודשים
           </span>

@@ -245,8 +245,9 @@ body.sheet-open { overflow: hidden; }
 .chart .axis-label { fill: var(--text-2); font-size: 11px; }
 .chart .axis-label.sel { fill: var(--text); font-weight: 650; }
 .cmp { inline-size: 100%; border-collapse: collapse; font-size: 0.9rem; }
-.cmp td:first-child { overflow-wrap: anywhere; }
-.cmp td:not(:first-child), .cmp th:not(:first-child) { white-space: nowrap; }
+/* Names wrap between words (only a very long word breaks); on a narrow screen the badge drops under the average. */
+.cmp-name { display: block; min-inline-size: 6em; overflow-wrap: anywhere; }
+.cmp .badge { display: inline-block; white-space: nowrap; }
 .cmp th { text-align: start; font-weight: 600; color: var(--text-2); font-size: 0.8rem; padding: 6px 4px; border-block-end: 1px solid var(--line); }
 .cmp td { padding: 9px 4px; border-block-end: 1px solid var(--line); }
 .badge { margin-inline-start: 6px; font-size: 0.75rem; font-weight: 650; padding: 2px 6px; border-radius: 6px; }
@@ -396,7 +397,7 @@ body.sheet-open { overflow: hidden; }
 
 .cat-label { display: flex; align-items: center; gap: 8px; min-inline-size: 0; overflow-wrap: anywhere; }
 .cat-label .dot { flex: none; }
-.cat-label > .small { flex: none; }
+.cat-label > .small { flex: none; white-space: nowrap; }
 .cat-main { display: flex; flex-direction: column; align-items: flex-start; min-inline-size: 0; flex: 1; }
 .budget-btn { min-block-size: 44px; padding: 0 4px; margin-inline-start: 14px; border: none; background: none; color: var(--text-2); font-size: 0.875rem; cursor: pointer; text-align: start; }
 .budget-btn.unset { color: var(--brand); }
