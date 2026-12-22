@@ -1,6 +1,6 @@
 // Loads everything from the sheet, keeps a local cache, and writes changes back.
 import { batchGet, append, ensureTab, overwrite, storedToken, AuthError } from './google.ts'
-import { DEFAULT_SETTINGS, NON_SPENDING, OTHER, rowsToTxs, parseDate, type Settings, type Tx } from './model.ts'
+import { DEFAULT_SETTINGS, NON_SPENDING, OTHER, categoryResolver, rowsToTxs, parseDate, type Settings, type Tx } from './model.ts'
 
 const SHEET_KEY = 'fa.sheetId'
 const CACHE_KEY = 'fa.cache'
@@ -57,6 +57,18 @@ export function enqueue<T>(job: () => Promise<T>): Promise<T> {
   return p
 }
 
+// Only plain name-to-name pairs are kept: "other" and the non-spending names always mean themselves.
+function parseAliases(v: unknown): Record<string, string> {
+  try {
+    const o = JSON.parse(String(v))
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return {}
+    const fixed = (c: string) => c === OTHER || NON_SPENDING.has(c)
+    return Object.fromEntries(Object.entries(o).filter((e): e is [string, string] => typeof e[1] === 'string' && !!e[1] && !fixed(e[0]) && !fixed(e[1])))
+  } catch {
+    return {}
+  }
+}
+
 function parseSettings(rows: unknown[][]): Settings {
   const s: Settings = { ...DEFAULT_SETTINGS }
   for (const [k, v] of rows.slice(1)) {
@@ -70,6 +82,7 @@ function parseSettings(rows: unknown[][]): Settings {
         /* keep defaults */
       }
     }
+    if (k === 'aliases') s.aliases = parseAliases(v)
   }
   return s
 }
@@ -122,9 +135,8 @@ export async function load(sheetId: string): Promise<Data> {
 }
 
 export function txsOf(d: Data): Tx[] {
-  // A category that is not in the user's list (deleted, or a newer built-in one) falls back to "other".
-  const known = new Set([...d.settings.categories, ...NON_SPENDING])
-  return rowsToTxs(d.rows, new Map(d.rules)).map((t) => (known.has(t.category) ? t : { ...t, category: OTHER }))
+  const resolve = categoryResolver(d.settings)
+  return rowsToTxs(d.rows, new Map(d.rules)).map((t) => ({ ...t, category: resolve(t.category) }))
 }
 
 function token() {
@@ -161,6 +173,19 @@ function renames(from: string[], to: string[]): Map<string, string> {
 }
 
 /**
+ * The alias map after some renames. Every older name points straight at the current one, so a middle
+ * name can be used again for something else. A name that is in the list is not an alias.
+ */
+function nextAliases(now: Settings, renamed: Map<string, string>, list: string[]): Record<string, string> {
+  const map = new Map(Object.entries(now.aliases).filter(([old]) => !now.categories.includes(old)))
+  for (const [from, to] of renamed) {
+    for (const [old, target] of map) if (target === from) map.set(old, to)
+    map.set(from, to)
+  }
+  return Object.fromEntries([...map].filter(([old]) => !list.includes(old)))
+}
+
+/**
  * New content for the _settings tab: the changed keys are updated in place, every other row stays as it is.
  * shownCategories is the list the user edited; categories added or removed in the sheet since then are kept that way.
  */
@@ -169,6 +194,11 @@ export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shown
   const next = { ...now, ...patch }
   if (patch.categories) {
     const theirs = renames(shownCategories, now.categories)
+    const resolve = categoryResolver(now)
+    for (const c of shownCategories) {
+      const name = resolve(c) // renamed elsewhere, also when the list changed in other ways
+      if (name !== OTHER && !shownCategories.includes(name)) theirs.set(c, name)
+    }
     const mine = renames(shownCategories, patch.categories)
     const list = [...new Set(patch.categories.map((c) => theirs.get(c) ?? c))]
       .filter((c) => now.categories.includes(c) || !shownCategories.includes(c))
@@ -178,12 +208,17 @@ export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shown
     const at = list.indexOf(OTHER)
     list.splice(at < 0 ? list.length : at, 0, ...added)
     next.categories = list
+    const renamed = new Map(mine)
+    for (const [c, to] of mine) if (theirs.has(c)) renamed.set(theirs.get(c)!, to)
+    next.aliases = nextAliases(now, renamed, list)
   }
   const values = new Map<unknown, unknown>([
     ['budget', next.budget ?? ''],
     ['alertThreshold', next.alertThreshold],
     ['categories', JSON.stringify(next.categories)],
   ])
+  // Written only when it changed: most sheets never need this row.
+  if (JSON.stringify(next.aliases) !== JSON.stringify(now.aliases)) values.set('aliases', JSON.stringify(next.aliases))
   const [header = ['key', 'value'], ...body] = rows
   const out = body.map((r) => (values.has(r[0]) ? [r[0], values.get(r[0]), ...r.slice(2)] : r))
   for (const [k, v] of values) if (!body.some((r) => r[0] === k)) out.push([k, v])

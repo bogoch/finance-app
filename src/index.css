@@ -220,6 +220,9 @@ button.tx-row:active { background: var(--surface-2); }
 .cat-list { list-style: none; margin: 0; padding: 0; }
 .cat-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-block-end: 1px solid var(--line); min-block-size: 48px; }
 .row-actions { display: flex; align-items: center; gap: 2px; }
+.rename-form { inline-size: 100%; display: flex; flex-direction: column; gap: 8px; padding-block: 6px; }
+.rename-form p { margin: 0; }
+.rename-actions { display: flex; gap: 8px; }
 .toast { position: fixed; inset-block-start: 70px; inset-inline: 16px; margin-inline: auto; max-inline-size: 420px; z-index: 30; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 12px; text-align: center; }
 @media (max-width: 759px) { .form-inline { flex-direction: column; align-items: stretch; } }
 

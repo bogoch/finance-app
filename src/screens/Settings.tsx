@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { readSheet } from 'read-excel-file/browser'
 import type { Ctx } from '../App.tsx'
-import { OTHER, displayName, spend, upTo, parseRuleKey, type Settings, type Tx } from '../lib/model.ts'
+import { OTHER, categoryNameError, categoryResolver, cleanCategoryName, displayName, spend, upTo, parseRuleKey, type Settings, type Tx } from '../lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
 import { Card, Icon, Total, catColor, todayIso } from '../ui.tsx'
@@ -14,12 +14,32 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const [newCat, setNewCat] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
 
-  const save = (next: Partial<Settings>) =>
+  const save = (next: Partial<Settings>, onSaved?: () => void) =>
     ctx.run(async () => {
       ctx.setData(await saveSettings(ctx.sheetId, ctx.data, next))
+      onSaved?.()
       setMsg('נשמר')
       setTimeout(() => setMsg(null), 1500)
     })
+
+  const [editing, setEditing] = useState<string | null>(null)
+  const catList = useRef<HTMLUListElement>(null)
+  const refocus = useRef<string | null>(null)
+  const stopEditing = (focus: string) => {
+    refocus.current = focus
+    setEditing(null)
+  }
+  // The form is gone: give the focus back to the category's rename button.
+  useEffect(() => {
+    if (editing !== null || refocus.current === null) return
+    const buttons = [...(catList.current?.querySelectorAll<HTMLElement>('[data-rename]') ?? [])]
+    buttons.find((b) => b.dataset.rename === refocus.current)?.focus()
+    refocus.current = null
+  }, [editing])
+  // The form closes only after the save worked, so a failed one doesn't lose the text.
+  const rename = (from: string, to: string) =>
+    save({ categories: s.categories.map((x) => (x === from ? to : x)) }, () => stopEditing(to))
+  const resolve = categoryResolver(s)
 
   const names = new Map<string, string>()
   for (const t of txs) if (!names.has(t.merchant)) names.set(t.merchant, displayName(t.description))
@@ -87,19 +107,18 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       </Card>
 
       <Card title="קטגוריות">
-        <ul class="cat-list">
-          {s.categories.map((c, i) => (
-            <li>
+        <ul class="cat-list" ref={catList}>
+          {s.categories.map((c, i) => c === editing ? (
+            <li key={c}><RenameForm name={c} categories={s.categories} onSave={(name) => rename(c, name)} onClose={() => stopEditing(c)} /></li>
+          ) : (
+            <li key={c}>
               <span class="cat-label"><i class="dot" style={{ background: catColor(c, s.categories) }} />{c} <span class="muted small">{used.get(c) ?? 0}</span></span>
               <span class="row-actions">
                 <button class="icon-btn small" aria-label={`הזזה למעלה: ${c}`} disabled={i === 0} onClick={() => {
                   const list = [...s.categories]; [list[i - 1], list[i]] = [list[i], list[i - 1]]; save({ categories: list })
                 }}><Icon name="top" size={18} /></button>
                 {c !== OTHER && (
-                  <button class="icon-btn small" aria-label={`שינוי שם: ${c}`} onClick={() => {
-                    const name = prompt('שם חדש לקטגוריה', c)?.trim()
-                    if (name && name !== c && !s.categories.includes(name)) save({ categories: s.categories.map((x) => (x === c ? name : x)) })
-                  }}><Icon name="edit" size={18} /></button>
+                  <button class="icon-btn small" aria-label={`שינוי שם: ${c}`} data-rename={c} onClick={() => setEditing(c)}><Icon name="edit" size={18} /></button>
                 )}
                 {c !== OTHER && (
                   <button class="icon-btn small danger" aria-label={`מחיקה: ${c}`} onClick={() => { if (confirm(`למחוק את הקטגוריה "${c}"?`)) save({ categories: s.categories.filter((x) => x !== c) }) }}><Icon name="trash" size={18} /></button>
@@ -113,17 +132,18 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
             <span>קטגוריה חדשה</span>
             <input value={newCat} onInput={(e) => setNewCat((e.target as HTMLInputElement).value)} />
           </label>
-          <button class="btn" disabled={!newCat.trim() || s.categories.includes(newCat.trim())} onClick={() => {
-            save({ categories: [...s.categories.filter((x) => x !== OTHER), newCat.trim(), OTHER] }); setNewCat('')
+          <button class="btn" disabled={!!categoryNameError(newCat, s.categories)} onClick={() => {
+            save({ categories: [...s.categories.filter((x) => x !== OTHER), cleanCategoryName(newCat), OTHER] }); setNewCat('')
           }}>הוספה</button>
         </div>
-        <p class="muted small">עסקאות בקטגוריה שנמחקה יעברו ל"אחר" עד שתסווג אותן מחדש. שינוי שם לא מעדכן כללים קיימים.</p>
+        <p class="muted small">עסקאות בקטגוריה שנמחקה יעברו ל"אחר" עד שתסווג אותן מחדש. בשינוי שם, העסקאות והכללים עוברים לשם החדש.</p>
       </Card>
 
       <Card title="כללי סיווג שלי">
         {ctx.data.rules.length === 0 && <p class="muted small">עוד אין כללים. לחיצה על עסקה ברשימת העסקאות ובחירת קטגוריה יוצרת כלל.</p>}
         <ul class="cat-list">
-          {ctx.data.rules.map(([key, c]) => {
+          {ctx.data.rules.map(([key, saved]) => {
+            const c = resolve(saved)
             const { merchant, moneyIn } = parseRuleKey(key)
             const name = names.get(merchant) ?? merchant
             return <li>
@@ -147,6 +167,40 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
 
       <p class="muted small app-version" dir="ltr">v{__APP_VERSION__} · {__BUILD_DATE__}</p>
     </div>
+  )
+}
+
+/** Renames a category in place. Enter saves, Escape cancels. */
+function RenameForm({ name, categories, onSave, onClose }: { name: string; categories: string[]; onSave: (name: string) => Promise<void>; onClose: () => void }) {
+  const [value, setValue] = useState(name)
+  const [saving, setSaving] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => {
+    input.current?.focus()
+    input.current?.select()
+  }, [])
+  const error = categoryNameError(value, categories, name)
+  const submit = async (e: Event) => {
+    e.preventDefault()
+    if (error || saving) return
+    const next = cleanCategoryName(value)
+    if (next === name) return onClose()
+    setSaving(true)
+    await onSave(next)
+    setSaving(false)
+  }
+  return (
+    <form class="rename-form" onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Escape' && !saving) onClose() }}>
+      <label class="field">
+        <span>שם חדש ל"<bdi>{name}</bdi>"</span>
+        <input ref={input} value={value} readOnly={saving} enterKeyHint="done" autocomplete="off" aria-invalid={!!error} aria-describedby={error ? 'rename-error' : undefined} onInput={(e) => setValue((e.target as HTMLInputElement).value)} />
+      </label>
+      {error && <p id="rename-error" class="error small" role="alert">{error}</p>}
+      <div class="rename-actions">
+        <button type="submit" class="btn primary" disabled={!!error || saving}>{saving ? 'שומר...' : 'שמירה'}</button>
+        <button type="button" class="btn" disabled={saving} onClick={onClose}>ביטול</button>
+      </div>
+    </form>
   )
 }
 
