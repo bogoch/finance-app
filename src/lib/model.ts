@@ -365,16 +365,20 @@ export const daysInMonth = (month: string) => {
  * plus what last month spent in the rest of the month. A listed charge replaces last month's
  * matching one (the previous payment of the same plan), so it is not counted twice.
  * Falls back to the daily pace so far when there is no last month.
+ * `expected`: monthly charges still to come this month. Only ones without a row last month or a listed
+ * one are added (a bank charge while the bank file is old); the others are already counted.
  */
-export function forecast(txs: Tx[], today: string): number | null {
+export function forecast(txs: Tx[], today: string, expected: { merchant: string; amount: number; next: string }[] = []): number | null {
   const cur = monthKey(today)
   const prev = addMonths(cur, -1)
   const day = Number(today.slice(8, 10))
   const now = cumulative(txs, cur, day)[day - 1] ?? 0
-  if (day === daysInMonth(cur)) return now
   const known = txs.filter((t) => monthKey(t.date) === cur && t.date > today && isSpending(t))
-  const sure = now + spend(known)
   const last = txs.filter((t) => monthKey(t.date) === prev)
+  const counted = new Set([...last, ...known].map((t) => t.merchant))
+  const extra = expected.filter((e) => e.next >= today && !counted.has(e.merchant)).reduce((s, e) => s + e.amount, 0)
+  const sure = now + spend(known) + extra
+  if (day === daysInMonth(cur)) return sure
   if (spend(last) > 0) {
     const rest = last.filter((t) => Number(t.date.slice(8, 10)) > day && isSpending(t))
     for (const k of known) {

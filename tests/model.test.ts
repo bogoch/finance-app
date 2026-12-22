@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { explainChange, normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey, quietAccounts, quietLines, companyOf } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
-import { findRecurring } from '../src/lib/recurring.ts'
+import { expectedCharges, findRecurring } from '../src/lib/recurring.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
 const row = (date: string, amount: number, desc: string, cat = '', hash = `${date}${desc}${amount}`) => [date, amount, desc, '', cat, '1111', hash, '', '2026-01-01', 'moneyman', '', 'ILS']
@@ -361,13 +361,34 @@ test('explainChange: a bank charge is not a saving while the bank file does not 
   assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')])[0].kind, 'gone')
 })
 
+test('forecast includes the monthly charges Home still expects, once', () => {
+  const bank = (date: string, amount: number, desc: string) => { const r = row(date, amount, desc); r[9] = 'bank-upload'; return r }
+  const cards = [row('25/11/2026', -300, 'נעליים'), row('05/12/2026', -1000, 'איקאה')]
+  const rent = (...dates: string[]) => dates.map((d) => bank(d, -3000, 'שכר דירה'))
+  const total = (today: string, ...rows: unknown[][]) => {
+    const txs = parse(...rows)
+    return forecast(txs, today, expectedCharges(findRecurring(txs, today), today))
+  }
+  const old = [...rent('28/08/2026', '28/09/2026', '28/10/2026'), bank('20/11/2026', -10, 'עמלה')]
+  assert.equal(total('2026-12-22', ...cards, ...old), 4300)
+  // last month's rent is known, so it is already in the forecast
+  assert.equal(total('2026-12-22', ...cards, ...rent('28/09/2026', '28/10/2026', '28/11/2026'), bank('30/11/2026', -10, 'עמלה')), 4310)
+  // already listed for later this month
+  assert.equal(total('2026-12-22', ...cards, ...old, row('28/12/2026', -3000, 'שכר דירה')), 4300)
+  // due on the last day of the month
+  assert.equal(total('2026-12-31', ...cards, ...rent('31/08/2026', '30/09/2026', '31/10/2026'), bank('20/11/2026', -10, 'עמלה')), 4000)
+  // no rows at all last month
+  assert.equal(total('2026-12-22', cards[1], ...rent('28/08/2026', '28/09/2026', '28/10/2026')), 4000)
+})
+
 test('explainChange: a monthly bank charge follows the bank file, not today', () => {
   const bank = (date: string, amount: number, desc: string) => { const r = row(date, amount, desc); r[9] = 'bank-upload'; return r }
   const base = [row('01/04/2026', -100, 'קפה'), row('01/03/2026', -100, 'קפה'), ...['01', '02', '03'].map((m) => bank(`10/${m}/2026`, -3000, 'שכר דירה'))]
   // the file ends before the 10th: no claim, however late in the month it is
   assert.deepEqual(brief([...base, bank('31/03/2026', -10, 'עמלה')], '2026-04-29'), [['שכר דירה', -3000, 'nodata']])
-  // the file ends a few days after the 10th: it may still come, so it isn't called a saving
-  assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')], '2026-04-29')[0].kind, 'pending')
+  // the file ends a few days after the 10th: for 10 days it may still come, later it's like any charge that stopped
+  assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')], '2026-04-20')[0].kind, 'pending')
+  assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')], '2026-04-29')[0].kind, 'gone')
   assert.equal(why([...base, bank('28/04/2026', -10, 'עמלה')], '2026-04-29')[0].kind, 'gone')
 })
 

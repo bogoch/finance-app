@@ -225,6 +225,14 @@ test('a bill that moved from the bank to a card is judged by the card', () => {
   assert.deepEqual([x.active, x.unknown], [false, false])
 })
 
+test('a bank charge missing from a file that passed its date is late for 10 days, then stopped', () => {
+  const rows = [...rent(), b('05/11/2026', -10, 'עמלה')] // was due on 01/11
+  const at = (today: string) => { const x = find(today, 'שכר דירה', ...rows); return [x.active, x.late, x.unknown] }
+  assert.deepEqual(at('2026-11-11'), [true, true, false])
+  assert.deepEqual(at('2026-11-12'), [false, false, false])
+  assert.deepEqual(at('2027-03-20'), [false, false, false])
+})
+
 test('bankAsOf: newest bank row that already happened', () => {
   const at = (...rows: unknown[][]) => bankAsOf(rowsToTxs([H, ...rows], new Map()), '2026-12-22')
   assert.equal(at(b('01/12/2026', -5, 'א'), b('30/12/2026', -5, 'א'), r('20/12/2026', -5, 'ב')), '2026-12-01')

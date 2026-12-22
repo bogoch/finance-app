@@ -56,7 +56,8 @@ const median = (xs: number[]) => {
 /**
  * A merchant counts as recurring when it charged exactly once a month for at least 2 months
  * in a row (3 if the amounts vary), on about the same day, and the amounts stay within 15%.
- * Whether it is still active is judged as of today for cards, and as of the last bank row for the bank.
+ * Whether it is still active is judged as of today for cards, and as of the last bank row for the bank
+ * (unless that row is already past the expected date).
  */
 export function findRecurring(all: Tx[], today: string): Recurring[] {
   const by = new Map<string, Tx[]>()
@@ -83,13 +84,14 @@ export function findRecurring(all: Tx[], today: string): Recurring[] {
     if (hi < 5) continue
     const last = charges[charges.length - 1]
     const day = median(days)
-    const asOf = last.source === 'bank' && bankDate ? bankDate : today
     let next = nextDate(last.date, day)
+    // A bank file that passed the expected date without the charge is real news: judged by today, like a card.
+    const asOf = last.source === 'bank' && bankDate && next >= bankDate ? bankDate : today
     const overdue = next < asOf && daysBetween(next, asOf) <= LATE_DAYS
     const coming = daysBetween(last.date, asOf) <= 40 || overdue
     const unknown = coming && daysBetween(asOf, today) > BANK_STALE_DAYS
     // Dates the bank file doesn't reach yet were probably charged: wait for the first one from today on.
-    if (asOf < today && next >= asOf) while (next < today) next = nextDate(next, day)
+    if (asOf < today) while (next < today) next = nextDate(next, day)
     out.push({
       merchant,
       name: displayName(last.description),
