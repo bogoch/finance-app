@@ -38,7 +38,7 @@ export function Months({ txs: all, ctx }: { txs: Tx[]; ctx: Ctx }) {
   const ticks = niceTicks(max)
 
   return (
-    <div class="stack">
+    <div class="stack months">
       <Card
         title={focus ? `${focus} בחצי השנה האחרונה` : 'הוצאות בחצי השנה האחרונה'}
         action={
