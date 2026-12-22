@@ -70,104 +70,110 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   return (
     <div class="stack settings">
       {msg && <p class="toast" role="status">{msg}</p>}
-      <BankCard ctx={ctx} txs={txs} />
+      <div class="cols">
+        <div class="stack">
+          <BankCard ctx={ctx} txs={txs} />
 
-      <div class="grid-2">
-        <Card title="תקציב חודשי">
-          <p class="muted small">לא חובה. משמש רק למעקב במסך הראשי.</p>
-          <div class="form-inline">
-            <label class="field">
-              <span>סכום לחודש (₪)</span>
-              <input inputMode="numeric" value={budget} placeholder="למשל 6000" onInput={(e) => setBudget((e.target as HTMLInputElement).value.replace(/[^\d]/g, ''))} />
-            </label>
-            <button class="btn primary" onClick={() => save({ budget: Number(budget) > 0 ? Number(budget) : null })}>שמירה</button>
-          </div>
-        </Card>
+          <div class="grid-2">
+            <Card title="תקציב חודשי">
+              <p class="muted small">לא חובה. משמש רק למעקב במסך הראשי.</p>
+              <div class="form-inline">
+                <label class="field">
+                  <span>סכום לחודש (₪)</span>
+                  <input inputMode="numeric" value={budget} placeholder="למשל 6000" onInput={(e) => setBudget((e.target as HTMLInputElement).value.replace(/[^\d]/g, ''))} />
+                </label>
+                <button class="btn primary" onClick={() => save({ budget: Number(budget) > 0 ? Number(budget) : null })}>שמירה</button>
+              </div>
+            </Card>
 
-        <Card title="התראה על חיוב גדול">
-          <p class="muted small">חיוב בודד מעל הסכום הזה יופיע כהתראה במסך הראשי.</p>
-          <div class="form-inline">
-            <label class="field">
-              <span>סף (₪)</span>
-              <input inputMode="numeric" value={threshold} onInput={(e) => setThreshold((e.target as HTMLInputElement).value.replace(/[^\d]/g, ''))} />
-            </label>
-            <button class="btn primary" onClick={() => Number(threshold) > 0 && save({ alertThreshold: Number(threshold) })}>שמירה</button>
+            <Card title="התראה על חיוב גדול">
+              <p class="muted small">חיוב בודד מעל הסכום הזה יופיע כהתראה במסך הראשי.</p>
+              <div class="form-inline">
+                <label class="field">
+                  <span>סף (₪)</span>
+                  <input inputMode="numeric" value={threshold} onInput={(e) => setThreshold((e.target as HTMLInputElement).value.replace(/[^\d]/g, ''))} />
+                </label>
+                <button class="btn primary" onClick={() => Number(threshold) > 0 && save({ alertThreshold: Number(threshold) })}>שמירה</button>
+              </div>
+            </Card>
           </div>
-        </Card>
+
+          <div id="categories"><Card title="קטגוריות">
+            <ul class="cat-list" ref={catList}>
+              {s.categories.map((c, i) => c === editing ? (
+                <li key={c}>{field === 'name'
+                  ? <RenameForm name={c} settings={s} onSave={(name) => rename(c, name)} onClose={() => stopEditing(c)} />
+                  : <BudgetForm category={c} budget={budgets.get(c) ?? 0} onSave={(amount) => setCategoryBudget(c, amount)} onClose={() => stopEditing(c)} />}</li>
+              ) : (
+                <li key={c}>
+                  <span class="cat-main">
+                    <span class="cat-label"><i class="dot" style={{ background: catColor(c, s.categories) }} />{c} <span class="muted small">{used.get(c) ?? 0}</span></span>
+                    <button class={`budget-btn ${budgets.has(c) ? '' : 'unset'}`} aria-label={budgets.has(c) ? `תקציב ${budgets.get(c)} ₪ ל${c}, שינוי` : `הגדרת תקציב ל${c}`} data-budget={c} onClick={() => { setField('budget'); setEditing(c) }}>
+                      {budgets.has(c) ? <>תקציב <Money value={budgets.get(c)!} /></> : 'הגדרת תקציב'}
+                    </button>
+                  </span>
+                  <span class="row-actions">
+                    <button class="icon-btn small" aria-label={`הזזה למעלה: ${c}`} disabled={i === 0} onClick={() => {
+                      const list = [...s.categories]; [list[i - 1], list[i]] = [list[i], list[i - 1]]; save({ categories: list })
+                    }}><Icon name="top" size={18} /></button>
+                    {c !== OTHER && (
+                      <button class="icon-btn small" aria-label={`שינוי שם: ${c}`} data-rename={c} onClick={() => { setField('name'); setEditing(c) }}><Icon name="edit" size={18} /></button>
+                    )}
+                    {c !== OTHER && (
+                      <button class="icon-btn small danger" aria-label={`מחיקה: ${c}`} onClick={() => { if (confirm(`למחוק את הקטגוריה "${c}"?${budgets.has(c) ? ' גם התקציב שלה יימחק.' : ''}`)) save({ categories: s.categories.filter((x) => x !== c) }) }}><Icon name="trash" size={18} /></button>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div class="form-inline">
+              <label class="field">
+                <span>קטגוריה חדשה</span>
+                <input value={newCat} onInput={(e) => setNewCat((e.target as HTMLInputElement).value)} />
+              </label>
+              <button class="btn" disabled={!!categoryNameError(newCat, s.categories)} onClick={() => {
+                save({ categories: [...s.categories.filter((x) => x !== OTHER), cleanCategoryName(newCat), OTHER] }); setNewCat('')
+              }}>הוספה</button>
+            </div>
+            <p class="muted small">עסקאות בקטגוריה שנמחקה יעברו ל"אחר" עד שתסווג אותן מחדש. בשינוי שם, העסקאות והכללים עוברים לשם החדש.</p>
+            {s.budget !== null && budgetSum > s.budget && <p class="muted small">התקציבים לקטגוריות מסתכמים ב-<Money value={budgetSum} />, יותר מהתקציב החודשי (<Money value={s.budget} />).</p>}
+          </Card></div>
+        </div>
+
+        <div class="stack">
+          <Card title="כללי סיווג שלי">
+            {ctx.data.rules.length === 0 && <p class="muted small">עוד אין כללים. לחיצה על עסקה ברשימת העסקאות ובחירת קטגוריה יוצרת כלל.</p>}
+            <ul class="cat-list">
+              {ctx.data.rules.map(([key, saved]) => {
+                const c = resolve(saved)
+                const { merchant, moneyIn } = parseRuleKey(key)
+                const name = names.get(merchant) ?? merchant
+                return <li>
+                  <span class="cat-label">
+                    <i class="dot" style={{ background: catColor(c, s.categories) }} />
+                    <span><bdi>{name}</bdi> <span class="muted small">{moneyIn && '· זיכויים והכנסות '}· {c}</span></span>
+                  </span>
+                  <button class="icon-btn small danger" aria-label={`מחיקת הכלל של ${name}${moneyIn ? ' (זיכויים והכנסות)' : ''}`} onClick={() => ctx.run(async () => ctx.setData(await deleteRule(ctx.sheetId, ctx.data, key)))}><Icon name="trash" size={18} /></button>
+                </li>
+              })}
+            </ul>
+          </Card>
+
+          <AccountsCard txs={txs} lastRun={ctx.data.lastRun} />
+          <InstallCard />
+          <GitHubCard />
+
+          <Card title="חשבון">
+            <p class="muted small">{txs.length} עסקאות בגיליון · סך הכל הוצאות <Total value={Math.round(spend(upTo(txs, todayIso())))} /></p>
+            <div class="action-row">
+              <button class="btn" onClick={() => dispatchEvent(new Event('fa:signout'))}>התנתקות מ-Google</button>
+              <button class="btn danger" onClick={() => { if (confirm('לנתק את הגיליון מהאפליקציה בטלפון הזה? הנתונים בגיליון לא יימחקו.')) { clearAll(); location.reload() } }}>ניתוק הגיליון</button>
+            </div>
+          </Card>
+
+          <p class="muted small app-version" dir="ltr">v{__APP_VERSION__} · {__BUILD_DATE__}</p>
+        </div>
       </div>
-
-      <div id="categories"><Card title="קטגוריות">
-        <ul class="cat-list" ref={catList}>
-          {s.categories.map((c, i) => c === editing ? (
-            <li key={c}>{field === 'name'
-              ? <RenameForm name={c} settings={s} onSave={(name) => rename(c, name)} onClose={() => stopEditing(c)} />
-              : <BudgetForm category={c} budget={budgets.get(c) ?? 0} onSave={(amount) => setCategoryBudget(c, amount)} onClose={() => stopEditing(c)} />}</li>
-          ) : (
-            <li key={c}>
-              <span class="cat-main">
-                <span class="cat-label"><i class="dot" style={{ background: catColor(c, s.categories) }} />{c} <span class="muted small">{used.get(c) ?? 0}</span></span>
-                <button class={`budget-btn ${budgets.has(c) ? '' : 'unset'}`} aria-label={budgets.has(c) ? `תקציב ${budgets.get(c)} ₪ ל${c}, שינוי` : `הגדרת תקציב ל${c}`} data-budget={c} onClick={() => { setField('budget'); setEditing(c) }}>
-                  {budgets.has(c) ? <>תקציב <Money value={budgets.get(c)!} /></> : 'הגדרת תקציב'}
-                </button>
-              </span>
-              <span class="row-actions">
-                <button class="icon-btn small" aria-label={`הזזה למעלה: ${c}`} disabled={i === 0} onClick={() => {
-                  const list = [...s.categories]; [list[i - 1], list[i]] = [list[i], list[i - 1]]; save({ categories: list })
-                }}><Icon name="top" size={18} /></button>
-                {c !== OTHER && (
-                  <button class="icon-btn small" aria-label={`שינוי שם: ${c}`} data-rename={c} onClick={() => { setField('name'); setEditing(c) }}><Icon name="edit" size={18} /></button>
-                )}
-                {c !== OTHER && (
-                  <button class="icon-btn small danger" aria-label={`מחיקה: ${c}`} onClick={() => { if (confirm(`למחוק את הקטגוריה "${c}"?${budgets.has(c) ? ' גם התקציב שלה יימחק.' : ''}`)) save({ categories: s.categories.filter((x) => x !== c) }) }}><Icon name="trash" size={18} /></button>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <div class="form-inline">
-          <label class="field">
-            <span>קטגוריה חדשה</span>
-            <input value={newCat} onInput={(e) => setNewCat((e.target as HTMLInputElement).value)} />
-          </label>
-          <button class="btn" disabled={!!categoryNameError(newCat, s.categories)} onClick={() => {
-            save({ categories: [...s.categories.filter((x) => x !== OTHER), cleanCategoryName(newCat), OTHER] }); setNewCat('')
-          }}>הוספה</button>
-        </div>
-        <p class="muted small">עסקאות בקטגוריה שנמחקה יעברו ל"אחר" עד שתסווג אותן מחדש. בשינוי שם, העסקאות והכללים עוברים לשם החדש.</p>
-        {s.budget !== null && budgetSum > s.budget && <p class="muted small">התקציבים לקטגוריות מסתכמים ב-<Money value={budgetSum} />, יותר מהתקציב החודשי (<Money value={s.budget} />).</p>}
-      </Card></div>
-
-      <Card title="כללי סיווג שלי">
-        {ctx.data.rules.length === 0 && <p class="muted small">עוד אין כללים. לחיצה על עסקה ברשימת העסקאות ובחירת קטגוריה יוצרת כלל.</p>}
-        <ul class="cat-list">
-          {ctx.data.rules.map(([key, saved]) => {
-            const c = resolve(saved)
-            const { merchant, moneyIn } = parseRuleKey(key)
-            const name = names.get(merchant) ?? merchant
-            return <li>
-              <span class="cat-label">
-                <i class="dot" style={{ background: catColor(c, s.categories) }} />
-                <span><bdi>{name}</bdi> <span class="muted small">{moneyIn && '· זיכויים והכנסות '}· {c}</span></span>
-              </span>
-              <button class="icon-btn small danger" aria-label={`מחיקת הכלל של ${name}${moneyIn ? ' (זיכויים והכנסות)' : ''}`} onClick={() => ctx.run(async () => ctx.setData(await deleteRule(ctx.sheetId, ctx.data, key)))}><Icon name="trash" size={18} /></button>
-            </li>
-          })}
-        </ul>
-      </Card>
-
-      <AccountsCard txs={txs} lastRun={ctx.data.lastRun} />
-      <InstallCard />
-      <GitHubCard />
-
-      <Card title="חשבון">
-        <p class="muted small">{txs.length} עסקאות בגיליון · סך הכל הוצאות <Total value={Math.round(spend(upTo(txs, todayIso())))} /></p>
-        <div class="action-row">
-          <button class="btn" onClick={() => dispatchEvent(new Event('fa:signout'))}>התנתקות מ-Google</button>
-          <button class="btn danger" onClick={() => { if (confirm('לנתק את הגיליון מהאפליקציה בטלפון הזה? הנתונים בגיליון לא יימחקו.')) { clearAll(); location.reload() } }}>ניתוק הגיליון</button>
-        </div>
-      </Card>
-
-      <p class="muted small app-version" dir="ltr">v{__APP_VERSION__} · {__BUILD_DATE__}</p>
     </div>
   )
 }
