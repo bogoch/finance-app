@@ -384,6 +384,7 @@ test('alerts point at the transaction they are about', () => {
   const by = Object.fromEntries(alerts.map((a) => [a.kind, a]))
   for (const a of alerts) assert.ok(txs.some((t) => t.id === a.txId), a.id)
   assert.equal(by.price.txId, 'g2')
+  assert.match(by.price.text, /74\.9.*89\.9.*GOOGLE/) // prices first: a long name is what gets cut
   assert.equal(by.large.txId, 'o1')
   assert.equal(by.duplicate.txId, txs.find((t) => t.description === 'קפה')!.id)
 })

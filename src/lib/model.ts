@@ -557,7 +557,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
     if (daySpread(run.map((t) => Number(t.date.slice(8, 10)))) > 6) continue
     const prev = before[before.length - 1]
     if (-b.amount >= hi * 1.05 && -b.amount - hi >= 3) {
-      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, txId: b.id, text: `המנוי ב-${displayName(b.description)} התייקר: ₪${fmt(-prev.amount)} ← ₪${fmt(-b.amount)}` })
+      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, txId: b.id, text: `מנוי התייקר: ₪${fmt(-prev.amount)} ← ₪${fmt(-b.amount)} ב-${displayName(b.description)}` })
     }
   }
   return alerts.sort((x, y) => (x.date < y.date ? 1 : -1))
