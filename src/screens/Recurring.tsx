@@ -109,7 +109,7 @@ export function Recurring({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       {hidden.length > 0 && (
         <details class="card hidden-rec">
           <summary ref={hiddenTitle}>הוסתרו ({hidden.length}) <Icon name="chevron" size={18} /></summary>
-          <p class="muted small">סימנת אותם כ"לא מנוי", אז הם לא נספרים בחיובים הקבועים.</p>
+          <p class="muted small">סימנת שהם לא חיובים קבועים, אז הם לא נספרים כאן.</p>
           <ul class="rec-list">
             {hidden.map((h) => (
               <li key={h.merchant}>
@@ -138,8 +138,8 @@ export function Recurring({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
               ))}
             </ul>
             <div class="not-rec">
-              <button class="btn link" onClick={() => hide(open.merchant)}>זה לא מנוי</button>
-              <p class="muted small">יוסתר מהקבועים ומהצפי. העסקאות עצמן לא משתנות.</p>
+              <button class="btn link" onClick={() => hide(open.merchant)}>זה לא חיוב קבוע</button>
+              <p class="muted small">לא ייספר בחיובים הקבועים. העסקאות וההוצאות לא משתנות.</p>
             </div>
           </>
         )}
