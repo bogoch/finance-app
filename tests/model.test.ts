@@ -373,6 +373,8 @@ test('forecast includes the monthly charges Home still expects, once', () => {
   assert.equal(total('2026-12-22', ...cards, ...old), 4300)
   // last month's rent is known, so it is already in the forecast
   assert.equal(total('2026-12-22', ...cards, ...rent('28/09/2026', '28/10/2026', '28/11/2026'), bank('30/11/2026', -10, 'עמלה')), 4310)
+  // last month's rent came on an earlier day, and Home still waits for this month's
+  assert.equal(total('2026-12-22', ...cards, ...rent('24/09/2026', '24/10/2026', '21/11/2026'), bank('30/11/2026', -10, 'עמלה')), 4310)
   // already listed for later this month
   assert.equal(total('2026-12-22', ...cards, ...old, row('28/12/2026', -3000, 'שכר דירה')), 4300)
   // due on the last day of the month

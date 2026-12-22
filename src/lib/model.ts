@@ -375,12 +375,14 @@ export function forecast(txs: Tx[], today: string, expected: { merchant: string;
   const now = cumulative(txs, cur, day)[day - 1] ?? 0
   const known = txs.filter((t) => monthKey(t.date) === cur && t.date > today && isSpending(t))
   const last = txs.filter((t) => monthKey(t.date) === prev)
-  const counted = new Set([...last, ...known].map((t) => t.merchant))
+  // Last month only speaks for the days still ahead: an earlier charge there is not in `rest` below.
+  const ahead = last.filter((t) => Number(t.date.slice(8, 10)) > day)
+  const counted = new Set([...ahead, ...known].map((t) => t.merchant))
   const extra = expected.filter((e) => e.next >= today && !counted.has(e.merchant)).reduce((s, e) => s + e.amount, 0)
   const sure = now + spend(known) + extra
   if (day === daysInMonth(cur)) return sure
   if (spend(last) > 0) {
-    const rest = last.filter((t) => Number(t.date.slice(8, 10)) > day && isSpending(t))
+    const rest = ahead.filter(isSpending)
     for (const k of known) {
       // The amount alone is not enough for plans: the first payment is often bigger.
       const plan = rest.findIndex((t) => isNextPayment(t, k))
