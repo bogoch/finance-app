@@ -231,6 +231,13 @@ body.sheet-open { overflow: hidden; }
 .chip.selected { background: var(--brand); color: var(--brand-ink); border-color: transparent; font-weight: 600; }
 .chip:disabled { opacity: 0.5; cursor: default; }
 .chip.pending { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
+.chip small { margin-inline-start: 6px; color: var(--brand); font-size: 0.8rem; }
+.chip.selected small { color: inherit; }
+.triage-name { font-size: 1.15rem; line-height: 1.35; overflow-wrap: anywhere; }
+.triage-note { min-block-size: 1.5em; }
+.triage .bar { margin-block-start: 6px; }
+.triage-nav { display: flex; gap: 8px; --pad: calc(20px + env(safe-area-inset-bottom)); position: sticky; inset-block-end: calc(-1 * var(--pad)); padding-block: 8px var(--pad); margin-block-end: calc(-1 * var(--pad)); background: var(--surface); }
+.triage-nav .btn { flex: 1; }
 
 /* Months */
 /* Desktop: chart and its breakdown in one column, money in and out beside them. */
@@ -250,8 +257,9 @@ body.sheet-open { overflow: hidden; }
 .chart .axis-label { fill: var(--text-2); font-size: 11px; }
 .chart .axis-label.sel { fill: var(--text); font-weight: 650; }
 .cmp { inline-size: 100%; border-collapse: collapse; font-size: 0.9rem; }
-.cmp td:first-child { overflow-wrap: anywhere; }
-.cmp td:not(:first-child), .cmp th:not(:first-child) { white-space: nowrap; }
+/* Names wrap between words (only a very long word breaks); on a narrow screen the badge drops under the average. */
+.cmp-name { display: block; min-inline-size: 6em; overflow-wrap: anywhere; }
+.cmp .badge { display: inline-block; white-space: nowrap; }
 .cmp th { text-align: start; font-weight: 600; color: var(--text-2); font-size: 0.8rem; padding: 6px 4px; border-block-end: 1px solid var(--line); }
 .cmp td { padding: 9px 4px; border-block-end: 1px solid var(--line); }
 .badge { margin-inline-start: 6px; font-size: 0.75rem; font-weight: 650; padding: 2px 6px; border-radius: 6px; }
@@ -294,6 +302,15 @@ body.sheet-open { overflow: hidden; }
 .sub-title { font-size: 0.95rem; margin: 16px 0 6px; }
 .hist { list-style: none; margin: 0; padding: 0; }
 .hist li { display: flex; justify-content: space-between; padding: 8px 0; border-block-end: 1px solid var(--line); }
+
+.not-rec { margin-block-start: 12px; text-align: center; }
+.hidden-rec { padding-block: 4px; }
+.hidden-rec summary { display: flex; align-items: center; justify-content: space-between; min-block-size: 44px; color: var(--text-2); cursor: pointer; list-style: none; }
+.hidden-rec summary::-webkit-details-marker { display: none; }
+.hidden-rec summary .icon { transform: rotate(-90deg); }
+.hidden-rec[open] summary .icon { transform: rotate(90deg); }
+.hidden-rec li { display: flex; align-items: center; gap: 10px; padding-block: 4px; overflow-wrap: anywhere; }
+.hidden-rec .btn { flex: none; }
 
 /* Why more / why less than last month */
 .why summary { display: flex; align-items: center; gap: 6px; min-block-size: 44px; font-size: 0.9rem; cursor: pointer; list-style: none; }
@@ -399,7 +416,7 @@ body.sheet-open { overflow: hidden; }
 
 .cat-label { display: flex; align-items: center; gap: 8px; min-inline-size: 0; overflow-wrap: anywhere; }
 .cat-label .dot { flex: none; }
-.cat-label > .small { flex: none; }
+.cat-label > .small { flex: none; white-space: nowrap; }
 .cat-main { display: flex; flex-direction: column; align-items: flex-start; min-inline-size: 0; flex: 1; }
 .budget-btn { min-block-size: 44px; padding: 0 4px; margin-inline-start: 14px; border: none; background: none; color: var(--text-2); font-size: 0.875rem; cursor: pointer; text-align: start; }
 .budget-btn.unset { color: var(--brand); }

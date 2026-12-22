@@ -112,6 +112,13 @@ export function findRecurring(all: Tx[], today: string): Recurring[] {
   return out.sort((a, b) => Number(b.active) - Number(a.active) || b.amount - a.amount)
 }
 
+/** The merchants the user took out of the monthly charges, named by their latest transaction, last hidden first. */
+export function hiddenRecurring(txs: Tx[], merchants: string[]): { merchant: string; name: string }[] {
+  const latest = new Map<string, Tx>()
+  for (const t of txs) if (t.date > (latest.get(t.merchant)?.date ?? '')) latest.set(t.merchant, t)
+  return [...merchants].reverse().map((merchant) => ({ merchant, name: displayName(latest.get(merchant)?.description ?? merchant) || 'ללא שם' }))
+}
+
 /** Charges still to come this month, soonest first. One that is up to 10 days late stays in the list. */
 export function expectedCharges(items: Recurring[], today: string): Recurring[] {
   return items
