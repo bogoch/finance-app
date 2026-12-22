@@ -1,6 +1,6 @@
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveRecurring, saveRule, saveSettings, txsOf, withRecurring, type Data } from '../src/lib/store.ts'
+import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveRecurring, saveRule, saveSettings, txsOf, withRecurring, type Data, saveRules } from '../src/lib/store.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 import { expectedCharges, findRecurring, hiddenRecurring } from '../src/lib/recurring.ts'
 import { startScrape } from '../src/lib/github.ts'
@@ -80,6 +80,52 @@ test('different writes from the same screen data do not undo each other', async 
   assert.equal(c.settings.budget, 5000)
   const fresh = await load('ID')
   assert.deepEqual([fresh.rules, fresh.dismissed, fresh.settings], [c.rules, c.dismissed, c.settings])
+})
+
+const countRuleWrites = () => {
+  const n = { puts: 0 }
+  before = (method, path) => {
+    if (method === 'PUT' && path.includes('_rules')) n.puts++
+    return tick(2)
+  }
+  return n
+}
+
+test('quick rule changes share a write and keep rules saved on another device', async () => {
+  const d = await load('ID')
+  sheet._rules = [['merchant', 'category'], ['theirs', 'דלק'], ['m1', 'ישן']]
+  const n = countRuleWrites()
+  const saves = Array.from({ length: 5 }, (_, i) => saveRules('ID', d, [[`m${i}`, 'סופר']]))
+  await tick(10) // the first write is on its way by now
+  for (let i = 5; i < 10; i++) saves.push(saveRules('ID', d, [[`m${i}`, 'סופר']]))
+  saves.push(saveRules('ID', d, [['m9', null]]))
+  await Promise.all(saves)
+  assert.ok(n.puts <= 2, `${n.puts} writes`)
+  assert.deepEqual(cached()!.rules, [['theirs', 'דלק'], ...Array.from({ length: 9 }, (_, i) => [`m${i}`, 'סופר'])])
+  assert.deepEqual(sheet._rules.slice(1), cached()!.rules)
+})
+
+test('a rule change does not jump ahead of a job that was queued before it', async () => {
+  const d = await load('ID')
+  const seen: unknown[] = []
+  const a = saveRules('ID', d, [['m', 'סופר']])
+  const between = enqueue(async () => seen.push(...cached()!.rules))
+  const b = saveRules('ID', d, [['m', 'דלק']])
+  await Promise.all([a, between, b])
+  assert.deepEqual(seen, [['m', 'סופר']])
+  assert.deepEqual(cached()!.rules, [['m', 'דלק']])
+})
+
+test('a failed batch rejects every change in it, and the next change starts a new one', async () => {
+  const d = await load('ID')
+  let fail = true
+  before = () => {
+    if (fail) throw new TypeError('network')
+  }
+  const res = await Promise.allSettled([saveRules('ID', d, [['a', 'סופר']]), saveRules('ID', d, [['b', 'סופר']])])
+  assert.deepEqual(res.map((r) => r.status), ['rejected', 'rejected'])
+  fail = false
+  assert.deepEqual((await saveRules('ID', d, [['c', 'דלק']])).rules, [['c', 'דלק']])
 })
 
 test('a slow refresh that started before a write does not bring back the old values', async () => {
@@ -425,4 +471,63 @@ test('a cache from before "not a subscription" still loads', async () => {
   const { notRecurring: _, ...settings } = DEFAULT_SETTINGS
   mem.set('fa.cache', JSON.stringify({ rows: [HEADER], rules: [], settings, dismissed: [], lastRun: null, loadedAt: 0 }))
   assert.deepEqual(cached()!.settings.notRecurring, [])
+})
+
+const setBudget = (category: string, amount: number, d = cached()!) => saveSettings('ID', d, { categoryBudgets: { [category]: amount } })
+
+test('category budgets are written only when used, and removed with 0', async () => {
+  threeRows()
+  await load('ID')
+  await saveSettings('ID', cached()!, { budget: 5000 })
+  assert.equal(setting('categoryBudgets'), undefined)
+  await setBudget('אוכל בחוץ', 800)
+  assert.equal(setting('categoryBudgets'), '{"אוכל בחוץ":800}')
+  assert.deepEqual((await load('ID')).settings.categoryBudgets, { 'אוכל בחוץ': 800 })
+  await setBudget('אוכל בחוץ', 0)
+  assert.equal(setting('categoryBudgets'), '{}')
+  assert.equal(setting('budget'), 5000)
+})
+
+test('budgets set on two devices from the same old screen are both kept', async () => {
+  threeRows()
+  const d = await load('ID')
+  await Promise.all([setBudget('אוכל בחוץ', 800, d), setBudget('ביטוחים', 300, d), setBudget(OTHER, 100, d)])
+  await setBudget('ביטוחים', 0, d)
+  assert.deepEqual(cached()!.settings.categoryBudgets, { 'אוכל בחוץ': 800, [OTHER]: 100 })
+})
+
+test('a budget follows renames, also when it is set under the old name', async () => {
+  threeRows()
+  const d = await load('ID')
+  await setBudget('אוכל בחוץ', 800)
+  await rename('אוכל בחוץ', 'מסעדות')
+  assert.equal(setting('categoryBudgets'), '{"מסעדות":800}')
+  await setBudget('אוכל בחוץ', 900, d)
+  assert.deepEqual(cached()!.settings.categoryBudgets, { 'מסעדות': 900 })
+  // A new category that takes the old name starts without a budget.
+  await saveSettings('ID', cached()!, { categories: ['אוכל בחוץ', ...cached()!.settings.categories] })
+  assert.deepEqual((await load('ID')).settings.categoryBudgets, { 'מסעדות': 900 })
+})
+
+test('a budget is dropped with its category and does not move to other', async () => {
+  threeRows()
+  const d = await load('ID')
+  await setBudget('אוכל בחוץ', 800)
+  await saveSettings('ID', cached()!, { categories: cached()!.settings.categories.filter((c) => c !== 'אוכל בחוץ') })
+  assert.equal(setting('categoryBudgets'), '{}')
+  await setBudget('אוכל בחוץ', 900, d) // from a screen that still shows it
+  assert.deepEqual(cached()!.settings.categoryBudgets, {})
+})
+
+test('broken category budgets are ignored, and an unrelated save leaves them alone', async () => {
+  threeRows()
+  for (const bad of ['', '{', 'null', '[800]', '5', '{"אוכל בחוץ":-5,"ביטוחים":"x","בריאות":null,"מנויים":{"a":1},"בילויים":1e999,"constructor":5,"__proto__":5}', JSON.stringify({ [INCOME]: 5 })]) {
+    sheet._settings = [['key', 'value'], ['categoryBudgets', bad]]
+    const d = await load('ID')
+    assert.deepEqual(d.settings.categoryBudgets, {}, bad)
+    await saveSettings('ID', d, { budget: 7 })
+    assert.equal(setting('categoryBudgets'), bad)
+  }
+  sheet._settings = [['key', 'value'], ['categoryBudgets', '{"אוכל בחוץ":"800","ביטוחים":-1}']]
+  assert.deepEqual((await load('ID')).settings.categoryBudgets, { 'אוכל בחוץ': 800 })
 })

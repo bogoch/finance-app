@@ -12,17 +12,17 @@ value 1-5 · effort S/M/L · risk
 | 07 | Offline: precache build, own caches only, update bar, maskable icon, shortcuts | bug | 4 | M | med | building |
 | 08 | Alerts: two at a time, tap opens the transaction | design | 3 | S | low | done |
 | 09 | "Why more / less" under the monthly delta | feature | 5 | S | low | done |
-| 10 | Guided triage of everything in "other" | feature | 4 | M | low | building |
-| 11 | Bank file: reminder when old, shortcut from income card, settings order | design | 4 | S | low | building |
+| 10 | Guided triage of everything in "other" | feature | 4 | M | low | done |
+| 11 | Bank file: reminder when old, shortcut from income card, settings order | design | 4 | S | low | done |
 | 12 | Renaming a category keeps its transactions | bug | 3 | M | med | done |
-| 13 | Budget per category | feature | 4 | M | low | building |
-| 14 | "New since you last opened" card | feature | 4 | S | low | building |
-| 15 | Desktop layout: two columns in months and settings | design | 2 | M | med | |
-| 16 | "Not a subscription": hide a wrong recurring detection | feature | 3 | S | low | |
+| 13 | Budget per category | feature | 4 | M | low | done |
+| 14 | "New since you last opened" card | feature | 4 | S | low | done |
+| 15 | Desktop layout: two columns in months and settings | design | 2 | M | med | building |
+| 16 | "Not a subscription": hide a wrong recurring detection | feature | 3 | S | low | building |
 | 17 | Load the Excel reader only on upload; synthetic codes in tests and comments | perf | 2 | S | low | |
 | 18 | One simulated user run (user-test, personal) and its fixes | check | 3 | M | low | |
-| 19 | Bank charges stay "active" between monthly uploads (rent looked stopped after 40 days) | bug | 4 | S | low | building |
-| M | Moonshot: "הכסף הפנוי", six months forward: committed vs free money, what-if on subscriptions | feature | 5 | L | med | reviewed, own PR |
+| 19 | Bank charges stay "active" between monthly uploads (rent looked stopped after 40 days) | bug | 4 | S | low | done |
+| M | Moonshot: "הכסף הפנוי", six months forward: committed vs free money, what-if on subscriptions | feature | 5 | L | med | draft PR 12 |
 
 ## Ruled out tonight
 - "New merchant" alert: Yonatan decided against it in the spec.

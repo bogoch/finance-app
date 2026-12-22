@@ -1,6 +1,7 @@
 // Loads everything from the sheet, keeps a local cache, and writes changes back.
 import { batchGet, append, ensureTab, overwrite, storedToken, AuthError } from './google.ts'
-import { DEFAULT_SETTINGS, NON_SPENDING, OTHER, categoryResolver, rowsToTxs, parseDate, type Settings, type Tx } from './model.ts'
+import { DEFAULT_SETTINGS, NON_SPENDING, OTHER, categoryResolver, currentBudgets, rowsToTxs, parseDate, type Settings, type Tx } from './model.ts'
+import { VISIT_KEY } from './visit.ts'
 
 const SHEET_KEY = 'fa.sheetId'
 const CACHE_KEY = 'fa.cache'
@@ -19,6 +20,7 @@ export const setSheetId = (id: string) => localStorage.setItem(SHEET_KEY, id)
 export const clearAll = () => {
   localStorage.removeItem(SHEET_KEY)
   localStorage.removeItem(CACHE_KEY)
+  localStorage.removeItem(VISIT_KEY)
   latest = null
 }
 
@@ -53,6 +55,7 @@ let queued = 0 // jobs waiting or running
 let jobs = 0 // jobs ever started, so a load can tell that a write happened meanwhile
 
 export function enqueue<T>(job: () => Promise<T>): Promise<T> {
+  batch = null
   queued++
   jobs++
   const p = tail.then(job).finally(() => queued--)
@@ -83,6 +86,7 @@ function parseNames(v: unknown): string[] {
 
 function parseSettings(rows: unknown[][]): Settings {
   const s: Settings = { ...DEFAULT_SETTINGS }
+  let budgets: unknown
   for (const [k, v] of rows.slice(1)) {
     if (k === 'budget') s.budget = Number(v) > 0 ? Number(v) : null
     if (k === 'alertThreshold' && Number(v) > 0) s.alertThreshold = Number(v)
@@ -96,7 +100,15 @@ function parseSettings(rows: unknown[][]): Settings {
     }
     if (k === 'aliases') s.aliases = parseAliases(v)
     if (k === 'notRecurring') s.notRecurring = parseNames(v)
+    if (k === 'categoryBudgets') {
+      try {
+        budgets = JSON.parse(String(v))
+      } catch {
+        /* no budgets */
+      }
+    }
   }
+  s.categoryBudgets = currentBudgets(budgets, s) // needs the categories and aliases, which may come later
   return s
 }
 
@@ -165,20 +177,40 @@ async function freshRules(sheetId: string): Promise<[string, string][]> {
   return (r._rules ?? []).slice(1).filter((x) => x[0] && x[1]).map((x) => [String(x[0]), String(x[1])])
 }
 
-async function writeRules(sheetId: string, d: Data, change: (rules: [string, string][]) => [string, string][]): Promise<Data> {
-  return enqueue(async () => {
-    const rules = change(await freshRules(sheetId))
-    await ensureTab(token(), sheetId, '_rules', ['merchant', 'category'])
-    await overwrite(token(), sheetId, '_rules', [['merchant', 'category'], ...rules])
-    return commit({ ...(latest ?? d), rules })
-  })
+// Rule changes that wait for their turn, so quick taps become one write.
+let batch: { sheetId: string; changes: Map<string, string | null>; saved: Promise<Data> } | null = null
+
+/**
+ * Saves several rules at once; null deletes one. Calls made before the write starts join it, and succeed or
+ * fail together with it. Any other job closes the batch, so changes are always written in the order they were made.
+ */
+export function saveRules(sheetId: string, d: Data, changes: [merchant: string, category: string | null][]): Promise<Data> {
+  if (batch?.sheetId !== sheetId) {
+    const mine = new Map<string, string | null>()
+    const close = () => {
+      if (batch?.changes === mine) batch = null
+    }
+    const saved = enqueue(async () => {
+      const fresh = await freshRules(sheetId)
+      close()
+      const set = [...mine].filter((c): c is [string, string] => c[1] !== null)
+      const rules = [...fresh.filter(([m]) => !mine.has(m)), ...set]
+      await ensureTab(token(), sheetId, '_rules', ['merchant', 'category'])
+      await overwrite(token(), sheetId, '_rules', [['merchant', 'category'], ...rules])
+      return commit({ ...(latest ?? d), rules })
+    }).finally(close)
+    batch = { sheetId, changes: mine, saved }
+  }
+  for (const [merchant, category] of changes) batch!.changes.set(merchant, category)
+  return batch!.saved
 }
 
-export const saveRule = (sheetId: string, d: Data, merchant: string, category: string): Promise<Data> =>
-  writeRules(sheetId, d, (rules) => [...rules.filter(([m]) => m !== merchant), [merchant, category]])
+export const saveRule = (sheetId: string, d: Data, merchant: string, category: string): Promise<Data> => saveRules(sheetId, d, [[merchant, category]])
 
-export const deleteRule = (sheetId: string, d: Data, merchant: string): Promise<Data> =>
-  writeRules(sheetId, d, (rules) => rules.filter(([m]) => m !== merchant))
+export const deleteRule = (sheetId: string, d: Data, merchant: string): Promise<Data> => saveRules(sheetId, d, [[merchant, null]])
+
+/** The saved rule of a merchant, if any. */
+export const ruleOf = (d: Data, merchant: string) => d.rules.filter(([m]) => m === merchant).pop()?.[1]
 
 /** Categories that were renamed in place between two versions of the list: old name to new name. */
 function renames(from: string[], to: string[]): Map<string, string> {
@@ -201,6 +233,7 @@ function nextAliases(now: Settings, renamed: Map<string, string>, list: string[]
 
 /**
  * New content for the _settings tab: the changed keys are updated in place, every other row stays as it is.
+ * patch.categoryBudgets holds only the categories to change (0 removes), so two devices don't undo each other.
  * shownCategories is the list the user edited; categories added or removed in the sheet since then are kept that way.
  */
 export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shownCategories: string[]): unknown[][] {
@@ -226,6 +259,13 @@ export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shown
     for (const [c, to] of mine) if (theirs.has(c)) renamed.set(theirs.get(c)!, to)
     next.aliases = nextAliases(now, renamed, list)
   }
+  const current = categoryResolver(next)
+  const budgets = new Map(Object.entries(now.categoryBudgets))
+  for (const [c, amount] of Object.entries(patch.categoryBudgets ?? {})) {
+    const name = current(c) // the category may have been renamed or deleted on another device
+    if (name !== OTHER || c === OTHER) budgets.set(name, amount)
+  }
+  next.categoryBudgets = currentBudgets(Object.fromEntries(budgets), next)
   const values = new Map<unknown, unknown>([
     ['budget', next.budget ?? ''],
     ['alertThreshold', next.alertThreshold],
@@ -234,6 +274,7 @@ export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shown
   // Written only when they changed: most sheets never need these rows.
   if (JSON.stringify(next.aliases) !== JSON.stringify(now.aliases)) values.set('aliases', JSON.stringify(next.aliases))
   if (JSON.stringify(next.notRecurring) !== JSON.stringify(now.notRecurring)) values.set('notRecurring', JSON.stringify(next.notRecurring))
+  if (JSON.stringify(next.categoryBudgets) !== JSON.stringify(now.categoryBudgets)) values.set('categoryBudgets', JSON.stringify(next.categoryBudgets))
   const [header = ['key', 'value'], ...body] = rows
   const out = body.map((r) => (values.has(r[0]) ? [r[0], values.get(r[0]), ...r.slice(2)] : r))
   for (const [k, v] of values) if (!body.some((r) => r[0] === k)) out.push([k, v])

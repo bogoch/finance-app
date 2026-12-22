@@ -12,6 +12,7 @@ export type Tx = {
   merchant: string // normalized description, the key for category rules
   source: 'card' | 'bank'
   category: string
+  added: string // the day the row was added to the sheet, YYYY-MM-DD; empty when unknown
   time: number | null // exact purchase time when the card company sends one (ms)
   notRecurring?: boolean // the user said this merchant is not a monthly charge
 }
@@ -22,6 +23,7 @@ export type Settings = {
   categories: string[]
   aliases: Record<string, string> // renamed categories: old name to new name
   notRecurring: string[] // merchants the user said are not a monthly charge
+  categoryBudgets: Record<string, number> // optional monthly budget per category
 }
 
 // Categories that are not spending: excluded from totals and charts.
@@ -29,6 +31,9 @@ export const INCOME = 'הכנסה'
 export const CARD_PAYMENT = 'חיוב כרטיס'
 export const NON_SPENDING = new Set([INCOME, CARD_PAYMENT])
 export const OTHER = 'אחר'
+
+/** Categories that can be chosen for a transaction with this amount. */
+export const pickable = (categories: string[], amount: number) => [...categories, ...NON_SPENDING].filter((c) => amount > 0 || c !== INCOME)
 
 export const DEFAULT_CATEGORIES = [
   'סופר ומכולת',
@@ -52,6 +57,7 @@ export const DEFAULT_SETTINGS: Settings = {
   categories: DEFAULT_CATEGORIES,
   aliases: {},
   notRecurring: [],
+  categoryBudgets: {},
 }
 
 /**
@@ -71,6 +77,24 @@ export function categoryResolver(s: Settings): (category: string) => string {
     }
     return c ?? OTHER
   }
+}
+
+/**
+ * The category budgets under the names the user has now: a renamed category keeps its budget, a deleted
+ * one loses it. Anything that is not a positive amount is ignored.
+ */
+export function currentBudgets(budgets: unknown, s: Settings): Record<string, number> {
+  if (!budgets || typeof budgets !== 'object' || Array.isArray(budgets)) return {}
+  const resolve = categoryResolver(s)
+  const out = new Map<string, number>()
+  for (const [category, v] of Object.entries(budgets)) {
+    const amount = typeof v === 'number' || typeof v === 'string' ? Math.round(Number(v)) : 0
+    const name = resolve(category)
+    const mine = name === category
+    if (!(amount > 0) || !Number.isFinite(amount) || !s.categories.includes(name) || (name === OTHER && !mine)) continue
+    if (mine || !out.has(name)) out.set(name, amount) // the current name wins over an old one
+  }
+  return Object.fromEntries(out)
 }
 
 export const cleanCategoryName = (name: string) => name.trim().replace(/\s+/g, ' ')
@@ -225,6 +249,7 @@ export function rowsToTxs(values: unknown[][], rules: Map<string, string>): Tx[]
     account: col('account'),
     hash: col('hash'),
     by: col('scraped by'),
+    added: col('scraped at'),
   }
   const out: Tx[] = []
   values.slice(1).forEach((r, i) => {
@@ -243,6 +268,7 @@ export function rowsToTxs(values: unknown[][], rules: Map<string, string>): Tx[]
       account: String(r[c.account] ?? ''),
       merchant: normalizeMerchant(description),
       source,
+      added: parseDate(r[c.added]) ?? '',
       time: timeFromHash(String(r[c.hash] ?? '')),
     }
     out.push({ ...base, category: categorize(base, rules) })
@@ -405,6 +431,20 @@ export function byCategory(txs: Tx[]): { category: string; total: number }[] {
     .map(([category, total]) => ({ category, total }))
     .filter((x) => x.total > 0.005)
     .sort((a, b) => b.total - a.total)
+}
+
+export type BudgetLine = { category: string; spent: number; budget: number; over: number }
+
+/** This month's categories: the ones with a budget (also when nothing was spent yet), and the rest. */
+export function categoryLines(thisMonth: Tx[], budgets: Record<string, number> = {}) {
+  const lines = Object.entries(budgets).map(([category, budget]): BudgetLine => {
+    const spent = spend(thisMonth.filter((t) => t.category === category)) || 0 // never -0
+    return { category, spent, budget, over: Math.max(0, Math.round(spent) - budget) }
+  })
+  return {
+    budgeted: lines.sort((a, b) => b.spent - a.spent),
+    rest: byCategory(thisMonth).filter((c) => !Object.hasOwn(budgets, c.category)),
+  }
 }
 
 export function monthlyTotals(txs: Tx[], lastMonth: string, count: number) {
@@ -670,4 +710,19 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
 export function fmt(n: number): string {
   const whole = Math.abs(n) >= 1000 || Number.isInteger(n)
   return n.toLocaleString('he-IL', { maximumFractionDigits: whole ? 0 : 2, minimumFractionDigits: whole ? 0 : 2 })
+}
+
+export const BANK_REMIND_DAYS = 35
+
+/** How far the uploaded bank data reaches. null when no bank file was ever uploaded. */
+export function bankFreshness(txs: Tx[], today: string): { last: string; count: number; stale: boolean } | null {
+  let last = ''
+  let count = 0
+  for (const t of txs) {
+    if (t.source !== 'bank' || t.date > today) continue
+    count++
+    if (t.date > last) last = t.date
+  }
+  if (!count) return null
+  return { last, count, stale: (Date.parse(today) - Date.parse(last)) / 86400000 > BANK_REMIND_DAYS }
 }
