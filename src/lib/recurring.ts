@@ -96,7 +96,7 @@ export function findRecurring(all: Tx[], today: string): Recurring[] {
     // One missing inside the file can still come for 10 days, like a card charge.
     if (asOf < today && coming && (next >= asOf || daysBetween(next, today) > LATE_DAYS)) {
       while (next < today) {
-        if (monthKey(next) === monthKey(today)) assumed = true
+        if (next >= asOf && monthKey(next) === monthKey(today)) assumed = true
         next = nextDate(next, day)
       }
     }

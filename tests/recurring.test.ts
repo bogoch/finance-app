@@ -253,4 +253,5 @@ test('a bank charge the file does not reach yet is assumed for this month only',
   assert.equal(at('2026-12-22'), true)
   assert.equal(at('2026-12-09'), false) // still ahead, so it is in the expected list
   assert.equal(at('2026-12-22', b('10/12/2026', -3000, 'ארנונה')), false)
+  assert.equal(at('2026-12-22', b('18/12/2026', -10, 'עמלה')), false) // the file covers the 10th and it isn't there
 })

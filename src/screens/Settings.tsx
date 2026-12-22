@@ -12,14 +12,12 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const [budget, setBudget] = useState(s.budget ? String(s.budget) : '')
   const [threshold, setThreshold] = useState(String(s.alertThreshold))
   const [newCat, setNewCat] = useState('')
-  const [msg, setMsg] = useState<string | null>(null)
 
   const save = (next: Partial<Settings>, onSaved?: () => void) =>
     ctx.run(async () => {
       ctx.setData(await saveSettings(ctx.sheetId, ctx.data, next))
       onSaved?.()
-      setMsg('נשמר')
-      setTimeout(() => setMsg(null), 1500)
+      ctx.toast({ text: 'נשמר' })
     })
 
   const [editing, setEditing] = useState<string | null>(null)
@@ -69,7 +67,6 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
 
   return (
     <div class="stack settings">
-      {msg && <p class="toast" role="status">{msg}</p>}
       <div class="cols">
         <div class="stack">
           <BankCard ctx={ctx} txs={txs} />

@@ -135,7 +135,7 @@ export function Transactions({ ctx, txs, initialCategory: query, initialMonth = 
       {list.length > limit && (
         <button class="btn ghost more" onClick={() => setLimit(limit + 200)}>{list.length - limit === 1 ? 'הצג עוד עסקה אחת' : `הצג עוד ${Math.min(200, list.length - limit)} עסקאות`}</button>
       )}
-      <TxSheet tx={open} txs={txs} ctx={ctx} onClose={() => setOpen(null)} onShowAll={(name) => { setQ(name); setMonth(''); setCat(''); setAccount(''); setOpen(null) }} />
+      <TxSheet tx={open} txs={txs} ctx={ctx} onClose={() => setOpen(null)} onShowAll={(t) => { setMerchant(merchantKey(t)); setQuery(displayName(t.description)); setMonth(''); setCat(''); setAccount(''); setOpen(null) }} />
       <Sheet open={!!run} onClose={() => setRun(null)} title="סיווג מהיר">
         {run && <TriageRun items={run} txs={txs} ctx={ctx} onClose={() => setRun(null)} />}
       </Sheet>
@@ -150,7 +150,7 @@ function DayTotal({ items }: { items: Tx[] }) {
 }
 
 /** Transaction details + category picker + merchant history. Shared by the list and the home screen. */
-export function TxSheet({ tx, txs, ctx, onClose, onShowAll }: { tx: Tx | null; txs: Tx[]; ctx: Ctx; onClose: () => void; onShowAll?: (name: string) => void }) {
+export function TxSheet({ tx, txs, ctx, onClose, onShowAll }: { tx: Tx | null; txs: Tx[]; ctx: Ctx; onClose: () => void; onShowAll: (tx: Tx) => void }) {
   const [saving, setSaving] = useState<{ key: string; category: string } | null>(null)
   const openId = useRef<string | null>(null)
   openId.current = tx?.id ?? null
@@ -186,7 +186,7 @@ function TxDetails({ tx, txs, cats, saving, onChoose, onShowAll }: {
   cats: string[]
   saving: { key: string; category: string } | null
   onChoose: (category: string) => void
-  onShowAll?: (name: string) => void
+  onShowAll: (tx: Tx) => void
 }) {
   const today = todayIso()
   const same = useMemo(() => txs.filter((t) => t.merchant === tx.merchant), [tx, txs])
@@ -241,7 +241,7 @@ function TxDetails({ tx, txs, cats, saving, onChoose, onShowAll }: {
               <li class={t.id === tx.id ? 'current' : ''}><span>{dayLabel(t.date, today)}</span><Money value={t.amount} signed={t.amount > 0} /></li>
             ))}
           </ul>
-          {onShowAll && same.length > 5 && <button class="btn link" onClick={() => onShowAll(name)}>כל {same.length} העסקאות</button>}
+          {same.length > 5 && <button class="btn link" onClick={() => onShowAll(tx)}>כל {same.length} העסקאות</button>}
         </div>
       )}
     </div>
