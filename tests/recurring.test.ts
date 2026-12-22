@@ -225,12 +225,20 @@ test('a bill that moved from the bank to a card is judged by the card', () => {
   assert.deepEqual([x.active, x.unknown], [false, false])
 })
 
-test('a bank charge missing from a file that passed its date is late for 10 days, then stopped', () => {
+test('a bank charge missing from a file that passed its date is late for 10 days, then waits for the next file', () => {
   const rows = [...rent(), b('05/11/2026', -10, 'עמלה')] // was due on 01/11
   const at = (today: string) => { const x = find(today, 'שכר דירה', ...rows); return [x.active, x.late, x.unknown] }
   assert.deepEqual(at('2026-11-11'), [true, true, false])
-  assert.deepEqual(at('2026-11-12'), [false, false, false])
-  assert.deepEqual(at('2027-03-20'), [false, false, false])
+  assert.deepEqual(at('2026-11-12'), [true, false, false])
+  assert.deepEqual(at('2027-03-20'), [false, false, true])
+})
+
+test('a bank charge that is days late when the file ends is not called stopped', () => {
+  const rows = [...['10/09/2026', '10/10/2026', '10/11/2026'].map((d) => b(d, -3000, 'ארנונה')), b('11/12/2026', -10, 'עמלה')]
+  const at = (...more: unknown[][]) => { const x = find('2026-12-22', 'ארנונה', ...rows, ...more); return [x.active, x.late, x.next] }
+  assert.deepEqual(at(), [true, false, '2027-01-10'])
+  // the file went on for more than 10 days without it: stopped
+  assert.equal(at(b('21/12/2026', -10, 'עמלה'))[0], false)
 })
 
 test('bankAsOf: newest bank row that already happened', () => {

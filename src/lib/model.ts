@@ -376,9 +376,9 @@ export function forecast(txs: Tx[], today: string, expected: { merchant: string;
   const known = txs.filter((t) => monthKey(t.date) === cur && t.date > today && isSpending(t))
   const last = txs.filter((t) => monthKey(t.date) === prev)
   // Last month only speaks for the days still ahead: an earlier charge there is not in `rest` below.
-  const ahead = last.filter((t) => Number(t.date.slice(8, 10)) > day)
+  const ahead = day === daysInMonth(cur) ? [] : last.filter((t) => Number(t.date.slice(8, 10)) > day)
   const counted = new Set([...ahead, ...known].map((t) => t.merchant))
-  const extra = expected.filter((e) => e.next >= today && !counted.has(e.merchant)).reduce((s, e) => s + e.amount, 0)
+  const extra = expected.filter((e) => !counted.has(e.merchant)).reduce((s, e) => s + e.amount, 0)
   const sure = now + spend(known) + extra
   if (day === daysInMonth(cur)) return sure
   if (spend(last) > 0) {

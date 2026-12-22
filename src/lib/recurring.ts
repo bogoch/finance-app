@@ -85,13 +85,14 @@ export function findRecurring(all: Tx[], today: string): Recurring[] {
     const last = charges[charges.length - 1]
     const day = median(days)
     let next = nextDate(last.date, day)
-    // A bank file that passed the expected date without the charge is real news: judged by today, like a card.
-    const asOf = last.source === 'bank' && bankDate && next >= bankDate ? bankDate : today
+    // A bank charge is judged by the day its file reaches, not by today: only the file can show it stopped.
+    const asOf = last.source === 'bank' && bankDate ? bankDate : today
     const overdue = next < asOf && daysBetween(next, asOf) <= LATE_DAYS
     const coming = daysBetween(last.date, asOf) <= 40 || overdue
     const unknown = coming && daysBetween(asOf, today) > BANK_STALE_DAYS
     // Dates the bank file doesn't reach yet were probably charged: wait for the first one from today on.
-    if (asOf < today) while (next < today) next = nextDate(next, day)
+    // One missing inside the file can still come for 10 days, like a card charge.
+    if (asOf < today && coming && (next >= asOf || daysBetween(next, today) > LATE_DAYS)) while (next < today) next = nextDate(next, day)
     out.push({
       merchant,
       name: displayName(last.description),

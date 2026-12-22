@@ -375,6 +375,9 @@ test('forecast includes the monthly charges Home still expects, once', () => {
   assert.equal(total('2026-12-22', ...cards, ...rent('28/09/2026', '28/10/2026', '28/11/2026'), bank('30/11/2026', -10, 'עמלה')), 4310)
   // last month's rent came on an earlier day, and Home still waits for this month's
   assert.equal(total('2026-12-22', ...cards, ...rent('24/09/2026', '24/10/2026', '21/11/2026'), bank('30/11/2026', -10, 'עמלה')), 4310)
+  // the last day of a short month, and a charge a few days late
+  assert.equal(total('2026-11-30', row('05/11/2026', -1000, 'איקאה'), ...['31/08/2026', '30/09/2026', '31/10/2026'].map((d) => row(d, -3000, 'גן'))), 4000)
+  assert.equal(total('2026-12-12', ...cards.slice(1), ...['10/09/2026', '10/10/2026', '10/11/2026'].map((d) => row(d, -3000, 'גן'))), 4000)
   // already listed for later this month
   assert.equal(total('2026-12-22', ...cards, ...old, row('28/12/2026', -3000, 'שכר דירה')), 4300)
   // due on the last day of the month
@@ -388,9 +391,9 @@ test('explainChange: a monthly bank charge follows the bank file, not today', ()
   const base = [row('01/04/2026', -100, 'קפה'), row('01/03/2026', -100, 'קפה'), ...['01', '02', '03'].map((m) => bank(`10/${m}/2026`, -3000, 'שכר דירה'))]
   // the file ends before the 10th: no claim, however late in the month it is
   assert.deepEqual(brief([...base, bank('31/03/2026', -10, 'עמלה')], '2026-04-29'), [['שכר דירה', -3000, 'nodata']])
-  // the file ends a few days after the 10th: for 10 days it may still come, later it's like any charge that stopped
+  // the file ends a few days after the 10th: it may still come. 10 days after it, the charge stopped
   assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')], '2026-04-20')[0].kind, 'pending')
-  assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')], '2026-04-29')[0].kind, 'gone')
+  assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')], '2026-04-29')[0].kind, 'pending')
   assert.equal(why([...base, bank('28/04/2026', -10, 'עמלה')], '2026-04-29')[0].kind, 'gone')
 })
 
