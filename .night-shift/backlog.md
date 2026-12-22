@@ -20,7 +20,7 @@ value 1-5 · effort S/M/L · risk
 | 15 | Desktop layout: two columns in months and settings | design | 2 | M | med | done |
 | 16 | "Not a subscription": hide a wrong recurring detection | feature | 3 | S | low | done |
 | 17 | Load the Excel reader only on upload; synthetic codes in tests and comments | perf | 2 | S | low | done |
-| 18 | One simulated user run (user-test, personal) and its fixes | check | 3 | M | low | running |
+| 18 | One simulated user run (user-test, personal) and its fixes | check | 3 | M | low | done |
 | 19 | Bank charges stay "active" between monthly uploads (rent looked stopped after 40 days) | bug | 4 | S | low | done |
 | 20 | More built-in merchant names (common chains landed in "other"; gas company counted as groceries) | bug | 3 | S | low | done |
 | M | Moonshot: "הכסף הפנוי", six months forward: committed vs free money, what-if on subscriptions | feature | 5 | L | med | draft PR 12 |
