@@ -1,7 +1,7 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey } from '../src/lib/model.ts'
+import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey, quietAccounts } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
@@ -300,4 +300,54 @@ test('large alert: a usual big basket every week or two is regular', () => {
   const txs = parse(row('28/02/2026', -540, 'רמי לוי'), row('07/03/2026', -520, 'רמי לוי'), row('19/03/2026', -515, 'רמי לוי'))
   const large = findAlerts(txs, '2026-03-20', 500).filter((a) => a.kind === 'large').map((a) => a.date)
   assert.deepEqual(large, ['2026-02-28'])
+})
+
+// quietAccounts: a card that stopped sending rows while the scraper keeps running.
+const day = (n: number) => new Date(Date.parse('2026-06-30') - n * 86400000).toISOString().slice(0, 10)
+const RAN = '2026-06-30T06:00:00.000Z'
+const card = (ago: number[], acc = '1111', memo = '') =>
+  rowsToTxs([H, ...ago.map((n, i) => [day(n), -10, 'חנות', memo, '', acc, `${acc}-${n}-${i}-${memo}`, '', '', 'moneyman', '', 'ILS'])], new Map())
+const every = (step: number, from: number, count = 10) => Array.from({ length: count }, (_, i) => from + i * step)
+const quiet = (txs: ReturnType<typeof card>, lastRun: string | null = RAN) => quietAccounts(txs, '2026-06-30', lastRun)
+
+test('quietAccounts: a weekly card is quiet only after about three of its usual gaps', () => {
+  assert.deepEqual(quiet(card(every(7, 21))), [])
+  assert.deepEqual(quiet(card(every(7, 22))), [{ account: '1111', days: 22 }])
+})
+
+test('quietAccounts: a daily card waits at least a week', () => {
+  assert.deepEqual(quiet(card(every(1, 7, 40))), [])
+  assert.deepEqual(quiet(card(every(1, 8, 40))), [{ account: '1111', days: 8 }])
+})
+
+test('quietAccounts: a rarely used card gets a long leash', () => {
+  assert.deepEqual(quiet(card(every(30, 80, 8))), [])
+  assert.deepEqual(quiet(card(every(30, 100, 8))), [{ account: '1111', days: 100 }])
+})
+
+test('quietAccounts: a new card or too little history is never flagged', () => {
+  assert.deepEqual(quiet(card(every(7, 40, 7))), []) // 7 transactions
+  assert.deepEqual(quiet(card(every(1, 40, 20))), []) // 19 days of history
+})
+
+test('quietAccounts: a card dead for more than 120 days is presumed closed', () => {
+  assert.deepEqual(quiet(card(every(7, 120))), [{ account: '1111', days: 120 }])
+  assert.deepEqual(quiet(card(every(7, 121))), [])
+})
+
+test('quietAccounts: says nothing when the scraper itself is stale or unknown', () => {
+  const txs = card(every(7, 40))
+  assert.equal(quiet(txs, '2026-06-29T18:00:00.000Z').length, 1)
+  assert.equal(quiet(txs, '2026-06-29').length, 1)
+  assert.deepEqual(quiet(txs, '2026-06-27T06:00:00.000Z'), [])
+  assert.deepEqual(quiet(txs, null), [])
+})
+
+test('quietAccounts: future rows and listed installments do not count as activity; bank is ignored', () => {
+  const txs = [...card(every(7, 40)), ...card([-5]), ...card([3], '1111', 'תשלום 2 מתוך 6')]
+  assert.deepEqual(quiet(txs), [{ account: '1111', days: 40 }])
+  // the first payment is a real purchase
+  assert.deepEqual(quiet([...card(every(7, 40)), ...card([3], '1111', 'תשלום 1 מתוך 6')]), [])
+  const bank = card(every(7, 40), 'בנק').map((t) => ({ ...t, source: 'bank' as const }))
+  assert.deepEqual(quiet(bank), [])
 })

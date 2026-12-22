@@ -388,6 +388,33 @@ export const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Da
 
 export const INSTALLMENT = /תשלום\s*(\d+)\s*מתוך\s*(\d+)/
 
+/**
+ * Cards that went quiet while the scraper keeps running, maybe because their login fails.
+ * The sheet has no per-card status, so this is a guess from how often each card is usually used.
+ */
+export function quietAccounts(txs: Tx[], today: string, lastRun: string | null): { account: string; days: number }[] {
+  // A scraper that didn't run lately is reported on its own.
+  if (!lastRun || daysBetween(lastRun.slice(0, 10), today) > 1) return []
+  const cards = new Map<string, string[]>()
+  for (const t of upTo(txs, today)) {
+    // Later installments are listed in advance, so they don't show the card was reached that day.
+    if (t.source !== 'card' || !t.account || Number(t.memo.match(INSTALLMENT)?.[1] ?? 1) > 1) continue
+    cards.set(t.account, [...(cards.get(t.account) ?? []), t.date])
+  }
+  const out: { account: string; days: number }[] = []
+  for (const [account, dates] of cards) {
+    const active = [...new Set(dates)].sort()
+    const last = active[active.length - 1]
+    if (dates.length < 8 || daysBetween(active[0], last) < 30) continue
+    const gaps = active.slice(1).map((d, i) => daysBetween(active[i], d)).sort((a, b) => a - b)
+    const usual = gaps[Math.ceil(gaps.length * 0.9) - 1]
+    const days = daysBetween(last, today)
+    // Silent for more than 120 days: the card was probably closed.
+    if (days > Math.max(7, 3 * usual) && days <= 120) out.push({ account, days })
+  }
+  return out.sort((a, b) => a.account.localeCompare(b.account))
+}
+
 /** b is the payment right after a in the same installment plan. */
 function isNextPayment(a: Tx, b: Tx): boolean {
   const x = a.memo.match(INSTALLMENT)
