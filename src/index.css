@@ -123,6 +123,8 @@ h1, h2, h3, p { margin: 0; }
 .file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .file-btn:has(input:disabled) { opacity: 0.5; }
 .file-btn input:disabled { cursor: default; }
+.upload-result, .upload-link { margin-block-start: 10px; }
+.setup summary { min-block-size: 44px; align-content: center; cursor: pointer; color: var(--brand); }
 
 /* Center screens */
 .center-screen { min-block-size: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; max-inline-size: 440px; margin-inline: auto; }
@@ -157,7 +159,9 @@ h1, h2, h3, p { margin: 0; }
 .quiet-note { margin: -8px 0 0; text-align: center; font-size: 0.875rem; }
 .quiet-note a { display: inline-block; padding: 12px 8px; color: var(--warn-ink); }
 .quiet-note span { display: block; }
-#accounts { scroll-margin-block-start: 72px; }
+#accounts, #bank-upload, #update-now { scroll-margin-block-start: 72px; }
+.bank-note a { color: var(--text-2); }
+.quiet-note + .bank-note { margin-block-start: -14px; }
 
 /* Transactions */
 .tx-list { list-style: none; margin: 0; padding: 0; }

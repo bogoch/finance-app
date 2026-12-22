@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'preact/hooks'
 import { addMonths, monthKey, monthlyFlow, monthlyTotals, upTo, type Tx } from '../lib/model.ts'
 import type { Ctx } from '../App.tsx'
-import { Card, Money, Total, monthName, todayIso } from '../ui.tsx'
+import { Card, Icon, Money, Total, monthName, scrollToSection, todayIso } from '../ui.tsx'
 
 export function Months({ txs: all, ctx }: { txs: Tx[]; ctx: Ctx }) {
   const today = todayIso()
@@ -103,7 +103,7 @@ export function Months({ txs: all, ctx }: { txs: Tx[]; ctx: Ctx }) {
           </tbody>
         </table>
       </Card>
-      <FlowCard flow={flow} current={current} />
+      <FlowCard flow={flow} current={current} ctx={ctx} />
     </div>
   )
 }
@@ -121,12 +121,12 @@ function niceTicks(max: number): number[] {
   return out
 }
 
-function FlowCard({ flow, current }: { flow: ReturnType<typeof monthlyFlow>; current: string }) {
+function FlowCard({ flow, current, ctx }: { flow: ReturnType<typeof monthlyFlow>; current: string; ctx: Ctx }) {
   if (flow.length === 0) {
     return (
       <Card title="הכנסות מול הוצאות">
         <p class="muted">כדי לראות כמה נכנס וכמה יצא בכל חודש, צריך את תנועות הבנק. מורידים קובץ Excel מאתר אוצר החייל ומעלים אותו בהגדרות.</p>
-        <a class="btn ghost" href="#/settings">להעלאת קובץ בנק</a>
+        <button class="btn upload-link" onClick={() => { ctx.go('settings'); scrollToSection('bank-upload') }}><Icon name="upload" size={18} /> להעלאת קובץ בנק</button>
       </Card>
     )
   }

@@ -55,6 +55,14 @@ export function Card({ children, title, action, class: cls = '' }: { children: C
   )
 }
 
+/** Scrolls to a section once its screen has rendered, opening it first if it is collapsed. */
+export const scrollToSection = (id: string) =>
+  setTimeout(() => {
+    const el = document.getElementById(id)
+    el?.querySelector('details')?.setAttribute('open', '')
+    el?.scrollIntoView({ behavior: 'smooth' })
+  }, 100)
+
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ComponentChildren }) {
   if (!open) return null
   return (
