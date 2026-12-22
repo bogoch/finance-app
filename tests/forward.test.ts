@@ -128,3 +128,44 @@ test('fewer than two full months: no forecast', () => {
   const rows = [r('12/10/2026', -50, 'א'), r('05/11/2026', -50, 'א'), r('05/12/2026', -50, 'א')]
   assert.deepEqual(forward(rowsToTxs([H, ...rows], new Map()), TODAY, 5000), { short: 1 })
 })
+
+test('an extra charge of a bill in an old month does not make it flexible spending too', () => {
+  const f = make([...base(), b('30/10/2026', -4000, 'שכר דירה')])
+  assert.equal(f.items.find((x) => x.id.startsWith('bank|'))?.months, 2) // the run restarts after October
+  assert.equal(f.flexible, 1000)
+  assert.equal(forwardMonths(f)[1].free, 4950)
+})
+
+test('a very different purchase from a merchant with a fixed charge stays flexible', () => {
+  const f = make([...base(), r('20/09/2026', -500, 'NETFLIX'), r('20/10/2026', -500, 'NETFLIX')])
+  assert.equal(f.flexible, 1500)
+})
+
+// Bank rows of Sep-Dec without the salaries, from the given month on.
+const bankOnly = (months: string[]) => base(months).filter((x) => x[2] !== 'משכורת')
+
+test('income: a salary that moved to the end of the previous month is not doubled (two months)', () => {
+  const f = make([...bankOnly(['10', '11', '12']), b('01/10/2026', 10000, 'משכורת'), b('30/10/2026', 10000, 'משכורת'), b('01/12/2026', 10000, 'משכורת')])
+  assert.deepEqual(f.incomeMonths, ['2026-11', '2026-10'])
+  assert.equal(f.income, 10000)
+})
+
+test('income: a salary that moved to the end of the previous month is not doubled (three months)', () => {
+  const f = make([...bankOnly(M), ...['01/09/2026', '30/09/2026', '01/11/2026', '01/12/2026'].map((d) => b(d, 10000, 'משכורת'))])
+  assert.deepEqual(f.incomeMonths, ['2026-11', '2026-10', '2026-09'])
+  assert.equal(f.income, 10000)
+})
+
+test('income: a bonus in one of two months does not raise the typical income', () => {
+  assert.equal(make([...base(['10', '11', '12']), b('15/11/2026', 20000, 'בונוס')]).income, 10000)
+})
+
+test('income: bank months without any income fall back to the budget, or to nothing', () => {
+  assert.equal(make(bankOnly(M), TODAY, 3000).basis, 'budget')
+  assert.equal(make(bankOnly(M)).basis, null)
+})
+
+test('a bigger first payment still due this month uses its own amount', () => {
+  const f = make([...base(), r('28/12/2026', -300, 'מקרר', 'תשלום 1 מתוך 3'), r('28/01/2027', -100, 'מקרר', 'תשלום 2 מתוך 3')])
+  assert.deepEqual(forwardMonths(f).map((m) => m.installments), [300, 100, 100, 0, 0, 0])
+})

@@ -45,6 +45,22 @@ export const yearlySaving = (items: ForwardItem[], off: ReadonlySet<string>) =>
 /** First month a plan still has to be paid in. */
 const firstUnpaid = (p: Installment) => addMonths(p.endMonth, p.paid - p.total + 1)
 
+/** What a plan costs in one month. A first payment that is still due can be bigger than the rest. */
+function paymentIn(p: Installment, month: string): number {
+  const first = firstUnpaid(p)
+  if (month < first || month > p.endMonth) return 0
+  return p.paid === 0 && month === first ? p.remaining - (p.total - 1) * p.amount : p.amount
+}
+
+/**
+ * Typical income of the covered months. A salary paid on 30/10 instead of 1/11 leaves November empty and
+ * October double, so empty months count too. Of two months the lower one wins (the other may hold a bonus),
+ * unless it is empty: then the pair is averaged.
+ */
+function typicalIncome(xs: number[]): number {
+  return xs.length === 2 && Math.min(...xs) > 0 ? Math.min(...xs) : median(xs)
+}
+
 const newestOf = (txs: Tx[]) => txs.reduce((m, t) => (t.date > m ? t.date : m), '')
 const oldestOf = (txs: Tx[]) => txs.reduce((m, t) => (!m || t.date < m ? t.date : m), '')
 
@@ -73,6 +89,7 @@ export function forward(all: Tx[], today: string, budget: number | null): Forwar
   const cur = monthKey(today)
   const txs = upTo(all, today)
   const oldest = addMonths(cur, -LOOK_BACK)
+  const isPayment = (t: Tx) => INSTALLMENT.test(t.memo)
   const inMonth = (m: string) => txs.filter((t) => monthKey(t.date) === m)
 
   const cards = txs.filter((t) => t.source === 'card')
@@ -84,15 +101,18 @@ export function forward(all: Tx[], today: string, budget: number | null): Forwar
   const bank = txs.filter((t) => t.source === 'bank')
   const bankFrom = oldestOf(bank)
   const bankTo = newestOf(bank)
-  const paid = full.filter((f) => f.income > 0 && bankFrom <= `${f.month}-10` && bankTo >= `${f.month}-20`).slice(0, BASIS)
+  const covered = full.filter((f) => bankFrom <= `${f.month}-10` && bankTo >= `${f.month}-20`).slice(0, BASIS)
+  const typical = typicalIncome(covered.map((f) => f.income))
+  const paid = typical > 0 ? covered : []
   const basis = paid.length ? 'income' : budget ? 'budget' : null
   const flexFrom = paid.length ? paid : full.slice(0, BASIS)
 
   // Every charge that is recurring (also of subscriptions that stopped) or part of a plan isn't flexible.
   const found = recurringItems(txs, today, oldest)
-  const charges = new Set(found.flatMap((r) => r.history.map((h) => `${r.id}|${h.date}|${h.amount}`)))
-  const isFixed = (t: Tx) => charges.has(`${t.source}|${t.merchant}|${t.date}|${-t.amount}`)
-  const isPayment = (t: Tx) => INSTALLMENT.test(t.memo)
+  // `history` is only the latest once-a-month run, so older charges of the same bill are matched by amount.
+  const amounts = new Map(found.map((r) => [r.id, r.history.map((h) => h.amount)]))
+  const isFixed = (t: Tx) =>
+    t.amount < 0 && !isPayment(t) && !!amounts.get(`${t.source}|${t.merchant}`)?.some((a) => Math.abs(-t.amount - a) <= a * 0.15)
   const flexibleIn = (m: string) => Math.max(0, spend(inMonth(m).filter((t) => !isPayment(t) && !isFixed(t))))
 
   const items = found.filter((r) => r.active).sort((a, b) => b.amount - a.amount)
@@ -120,7 +140,7 @@ export function forward(all: Tx[], today: string, budget: number | null): Forwar
   const chargedNow = month.filter(isFixed)
   return {
     basis,
-    income: paid.length ? median(paid.map((f) => f.income)) : budget || null,
+    income: paid.length ? typical : budget || null,
     incomeMonths: paid.map((f) => f.month),
     flexible: median(flexFrom.map((f) => flexibleIn(f.month))),
     flexibleMonths: flexFrom.map((f) => f.month),
@@ -152,9 +172,8 @@ export function forwardMonths(f: Forward, off: ReadonlySet<string> = new Set()):
   return Array.from({ length: FORWARD_MONTHS }, (_, i) => {
     const month = addMonths(f.now.month, i)
     const items = i === 0 ? f.items.filter((r) => !f.now.charged.includes(r.id)) : f.items.filter((r) => !off.has(r.id))
-    const due = f.plans.filter((p) => firstUnpaid(p) <= month && month <= p.endMonth)
     const fixed = items.reduce((s, r) => s + r.amount, i === 0 ? f.now.fixed : 0)
-    const installments = due.reduce((s, p) => s + p.amount, i === 0 ? f.now.installments : 0)
+    const installments = f.plans.reduce((s, p) => s + paymentIn(p, month), i === 0 ? f.now.installments : 0)
     const flexible = i === 0 ? Math.max(f.flexible, f.now.flexible) : f.flexible
     return { month, fixed, installments, flexible, free: f.income === null ? null : f.income - fixed - installments - flexible }
   })

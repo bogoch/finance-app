@@ -256,7 +256,7 @@ function How({ view, months }: { view: View; months: ForwardMonth[] }) {
     <details class="fw-how">
       <summary>איך זה מחושב, וכל המספרים</summary>
       <ul class="muted small">
-        {view.basis === 'income' && <li>הכנסה: {view.incomeMonths.length > 1 ? 'החציון של' : 'לפי'} {monthList(view.incomeMonths)}{view.incomeMonths.length === 1 && ' בלבד, אז ההערכה גסה'}.</li>}
+        {view.basis === 'income' && <li>הכנסה: {view.incomeMonths.length > 2 ? 'החציון של' : 'לפי'} {monthList(view.incomeMonths)}{view.incomeMonths.length === 1 && ' בלבד, אז ההערכה גסה'}.</li>}
         {view.basis === 'budget' && <li>אין עדיין הכנסה מקובץ בנק, אז החישוב הוא מול התקציב החודשי. <a class="fw-link" href="#/settings">להעלאת קובץ בנק</a></li>}
         <li>שאר ההוצאות: מה שיצא חוץ מקבועים ותשלומים, {view.flexibleMonths.length > 1 ? 'החציון של' : 'לפי'} {monthList(view.flexibleMonths)}.</li>
         <li>החודש הנוכחי נספר כולו: מה שכבר ירד ועוד מה שצפוי עד סופו.</li>
