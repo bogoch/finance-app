@@ -17,7 +17,7 @@ value 1-5 · effort S/M/L · risk
 | 12 | Renaming a category keeps its transactions | bug | 3 | M | med | done |
 | 13 | Budget per category | feature | 4 | M | low | done |
 | 14 | "New since you last opened" card | feature | 4 | S | low | done |
-| 15 | Desktop layout: two columns in months and settings | design | 2 | M | med | building |
+| 15 | Desktop layout: two columns in months and settings | design | 2 | M | med | done |
 | 16 | "Not a subscription": hide a wrong recurring detection | feature | 3 | S | low | done |
 | 17 | Load the Excel reader only on upload; synthetic codes in tests and comments | perf | 2 | S | low | done |
 | 18 | One simulated user run (user-test, personal) and its fixes | check | 3 | M | low | running |
