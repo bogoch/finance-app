@@ -25,9 +25,15 @@ export function TxRow({ tx, cats, onClick }: { tx: Tx; cats: string[]; onClick?:
   )
 }
 
-export function Transactions({ ctx, txs, initialCategory, initialMonth = '' }: { ctx: Ctx; txs: Tx[]; initialCategory: string; initialMonth?: string }) {
+const SEARCH = 'search:'
+/** Query for ctx.go('tx', ...) that opens the list with a text search over all months, instead of a category. */
+export const searchFor = (text: string) => SEARCH + text
+
+export function Transactions({ ctx, txs, initialCategory: query, initialMonth = '' }: { ctx: Ctx; txs: Tx[]; initialCategory: string; initialMonth?: string }) {
   const today = todayIso()
-  const [q, setQ] = useState('')
+  const isSearch = query.startsWith(SEARCH)
+  const initialCategory = isSearch ? '' : query
+  const [q, setQ] = useState(isSearch ? query.slice(SEARCH.length) : '')
   const [month, setMonth] = useState(initialMonth || (initialCategory ? monthKey(today) : ''))
   const [cat, setCat] = useState(initialCategory)
   const [account, setAccount] = useState('')

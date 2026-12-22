@@ -241,6 +241,21 @@ button.tx-row:active { background: var(--surface-2); }
 .hist li { display: flex; justify-content: space-between; padding: 8px 0; border-block-end: 1px solid var(--line); }
 
 /* Home: forecast, pace chart, category deltas */
+/* Why more / why less than last month */
+.why summary { display: flex; align-items: center; gap: 6px; min-block-size: 44px; font-size: 0.9rem; cursor: pointer; list-style: none; }
+.why summary::-webkit-details-marker { display: none; }
+.why summary .icon { flex: none; color: var(--text-2); transform: rotate(-90deg); }
+.why[open] summary .icon { transform: rotate(90deg); }
+.why-title { flex: none; font-weight: 600; }
+.why-top { min-inline-size: 0; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.why ul { list-style: none; margin: 0; padding: 0; }
+.why li { border-block-start: 1px solid var(--line); }
+.why-row { inline-size: 100%; min-block-size: 44px; display: flex; align-items: center; gap: 12px; padding: 6px 0; border: none; background: none; text-align: start; font-size: 0.9rem; cursor: pointer; }
+.why-row:active { background: var(--surface-2); }
+.why-main { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.why-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.why-note { display: block; font-size: 0.8rem; color: var(--text-2); }
+.why-diff { flex: none; }
 .forecast { margin-block-start: 10px; font-size: 0.95rem; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .forecast .badge { margin: 0; }
 .cat-val { display: inline-flex; align-items: baseline; gap: 8px; }

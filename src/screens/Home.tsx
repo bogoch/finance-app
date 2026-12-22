@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Tx } from '../lib/model.ts'
+import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, explainChange, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Driver, type Tx } from '../lib/model.ts'
 import { expectedCharges, findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
 import { Card, Icon, Money, Total, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
-import { TxRow, TxSheet } from './Transactions.tsx'
+import { TxRow, TxSheet, searchFor } from './Transactions.tsx'
 import { UpdateNow } from './UpdateNow.tsx'
 
 export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
@@ -31,9 +31,11 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     for (const c of byCategory(txs.filter((t) => monthKey(t.date) === prevKey && Number(t.date.slice(8, 10)) <= day))) m.set(c.category, c.total)
     return m
   }, [txs, prevKey, day])
-  const upcoming = useMemo(
-    () => expectedCharges(findRecurring(txs, today), today),
-    [txs, today],
+  const recurring = useMemo(() => findRecurring(txs, today), [txs, today])
+  const upcoming = useMemo(() => expectedCharges(recurring, today), [recurring, today])
+  const drivers = useMemo(
+    () => explainChange(txs, today, new Set(recurring.filter((r) => r.active).map((r) => r.merchant))),
+    [txs, today, recurring],
   )
   const nextCharge = upcoming.find((r) => r.next >= today)
   const late = upcoming.filter((r) => r.late)
@@ -92,6 +94,31 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           <p class="delta muted">בחודש שעבר עד אותו יום עוד לא היו הוצאות</p>
         ) : (
           <p class="delta muted">אין נתונים להשוואה מהחודש שעבר</p>
+        )}
+        {drivers.length > 0 && (
+          <details class="why">
+            <summary>
+              <span class="why-title">למה {drivers[0].diff > 0 ? 'יותר' : 'פחות'}?</span>
+              <span class="why-top">בעיקר <bdi>{drivers[0].name}</bdi></span>
+              <Icon name="chevron" size={18} />
+            </summary>
+            <ul>
+              {drivers.map((d) => (
+                <li>
+                  <button class="why-row" onClick={() => ctx.go('tx', searchFor(d.merchant))}>
+                    <span class="why-main">
+                      <span class="why-name"><bdi>{d.name}</bdi></span>
+                      {whyNote(d) && <span class="why-note">{whyNote(d)}</span>}
+                    </span>
+                    <span class="why-diff">
+                      {d.diff > 0 ? <Money value={Math.round(d.diff)} signed /> : <Money value={Math.round(-d.diff)} />}
+                      {d.diff < 0 && d.kind !== 'pending' && d.kind !== 'nodata' && ' פחות'}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {projected !== null && projected > 0 && (
           <p class="forecast">
@@ -173,6 +200,18 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       <UpdateNow ctx={ctx} />
     </div>
   )
+}
+
+function whyNote({ kind, diff }: Driver): string {
+  switch (kind) {
+    case 'new': return 'לא היה בחודש שעבר'
+    case 'gone': return 'לא היה החודש'
+    case 'later': return 'בחודש שעבר היה מאוחר יותר'
+    case 'pending': return 'עוד לא ירד החודש'
+    case 'nodata': return 'קובץ הבנק עוד לא מעודכן'
+    case 'refund': return diff > 0 ? 'בחודש שעבר היה זיכוי' : 'היה זיכוי החודש'
+    default: return ''
+  }
 }
 
 function CatDelta({ now, before }: { now: number; before: number }) {
