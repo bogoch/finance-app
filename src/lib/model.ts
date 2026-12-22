@@ -19,6 +19,7 @@ export type Settings = {
   budget: number | null
   alertThreshold: number
   categories: string[]
+  aliases: Record<string, string> // renamed categories: old name to new name
 }
 
 // Categories that are not spending: excluded from totals and charts.
@@ -47,6 +48,45 @@ export const DEFAULT_SETTINGS: Settings = {
   budget: null,
   alertThreshold: 500,
   categories: DEFAULT_CATEGORIES,
+  aliases: {},
+}
+
+/**
+ * Turns the category a rule or keyword gives into one the user has now. The list wins; a name that
+ * is not in it follows the renames; one that leads nowhere (deleted, or a newer built-in) is "other".
+ */
+export function categoryResolver(s: Settings): (category: string) => string {
+  const known = new Set([...s.categories, ...NON_SPENDING])
+  const aliases = new Map(Object.entries(s.aliases ?? {})) // a cache from an older version has none
+  return (category) => {
+    const seen = new Set<string>()
+    let c: string | undefined = category
+    while (c !== undefined && !known.has(c)) {
+      if (seen.has(c)) return OTHER
+      seen.add(c)
+      c = aliases.get(c)
+    }
+    return c ?? OTHER
+  }
+}
+
+export const cleanCategoryName = (name: string) => name.trim().replace(/\s+/g, ' ')
+
+/** Why a name can't be used for a category (`own` is its current name when renaming), or null. */
+export function categoryNameError(name: string, categories: string[], own?: string): string | null {
+  const n = cleanCategoryName(name)
+  if (!n) return 'צריך לכתוב שם.'
+  if (n === own) return null
+  if (n === OTHER || NON_SPENDING.has(n)) return `השם "${n}" שמור לאפליקציה.`
+  return categories.includes(n) ? 'כבר יש קטגוריה בשם הזה.' : null
+}
+
+/** Same for a rename, which also can't take a name whose transactions now belong to another category. */
+export function renameError(name: string, s: Settings, own: string): string | null {
+  const error = categoryNameError(name, s.categories, own)
+  if (error) return error
+  const owner = categoryResolver(s)(cleanCategoryName(name))
+  return owner !== OTHER && owner !== own ? `השם הזה היה של "${owner}". בחר שם אחר.` : null
 }
 
 // Built-in keyword rules, checked after the user's own rules.

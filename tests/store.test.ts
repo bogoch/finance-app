@@ -1,9 +1,9 @@
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveRule, saveSettings } from '../src/lib/store.ts'
+import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveRule, saveSettings, txsOf, type Data } from '../src/lib/store.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 import { startScrape } from '../src/lib/github.ts'
-import { DEFAULT_SETTINGS } from '../src/lib/model.ts'
+import { CARD_PAYMENT, DEFAULT_SETTINGS, INCOME, OTHER, categoryNameError, categoryResolver, normalizeMerchant, renameError, type Settings } from '../src/lib/model.ts'
 
 // A tiny in-memory Google Sheet behind fetch. `before` runs ahead of each reply and may delay or fail it.
 let sheet: Record<string, unknown[][]>
@@ -221,4 +221,134 @@ test('a tab left without a header gets one before the first row', async () => {
   await dismiss('ID', d, 'b')
   assert.deepEqual(sheet._dismissed, [['alert'], ['a'], ['b']])
   assert.deepEqual((await load('ID')).dismissed, ['a', 'b'])
+})
+
+// Renaming categories. Synthetic card rows: one by keyword, one by card hint, one by the user's rule.
+const cardRow = (description: string, category = '') => ['01/12/2026', -50, description, '', category, '1', description, '', '', 'x', '', '']
+const catsOf = (d: Data) => Object.fromEntries(txsOf(d).map((t) => [t.description, t.category]))
+const rename = async (from: string, to: string, d = cached()!) =>
+  saveSettings('ID', d, { categories: d.settings.categories.map((c) => (c === from ? to : c)) })
+const setting = (key: string) => sheet._settings.find((r) => r[0] === key)?.[1]
+const KEYWORD = 'שופרסל', HINT = 'גן אירועים', RULE = 'חנות של דנה'
+const threeRows = () => {
+  sheet._moneyman = [HEADER, cardRow(KEYWORD), cardRow(HINT, 'מסעדות'), cardRow(RULE)]
+  sheet._rules = [['merchant', 'category'], [normalizeMerchant(RULE), 'סופר ומכולת']]
+}
+
+test('renaming a category keeps its transactions, and leaves the rules as they were', async () => {
+  threeRows()
+  await load('ID')
+  const rules = structuredClone(sheet._rules)
+  await rename('סופר ומכולת', 'אוכל לבית')
+  await rename('אוכל בחוץ', 'מסעדות')
+  for (const d of [cached()!, await load('ID')]) assert.deepEqual(catsOf(d), { [KEYWORD]: 'אוכל לבית', [HINT]: 'מסעדות', [RULE]: 'אוכל לבית' })
+  assert.deepEqual(sheet._rules, rules)
+  assert.deepEqual(JSON.parse(String(setting('aliases'))), { 'סופר ומכולת': 'אוכל לבית', 'אוכל בחוץ': 'מסעדות' })
+  assert.ok(sheet._settings.every((r) => r.length === 2))
+})
+
+test('renaming twice follows the last name, and renaming back clears the old alias', async () => {
+  threeRows()
+  await load('ID')
+  await rename('סופר ומכולת', 'ב')
+  await saveRule('ID', cached()!, normalizeMerchant(HINT), 'ב')
+  await rename('ב', 'ג')
+  assert.deepEqual(catsOf(cached()!), { [KEYWORD]: 'ג', [HINT]: 'ג', [RULE]: 'ג' })
+  await rename('ג', 'סופר ומכולת')
+  assert.deepEqual(catsOf(cached()!), { [KEYWORD]: 'סופר ומכולת', [HINT]: 'סופר ומכולת', [RULE]: 'סופר ומכולת' })
+  assert.equal(Object.hasOwn(cached()!.settings.aliases, 'סופר ומכולת'), false)
+})
+
+test('a new category named like a middle name of a chain does not take over the older names', async () => {
+  threeRows()
+  await load('ID')
+  await rename('סופר ומכולת', 'ב')
+  await rename('ב', 'ג')
+  await saveSettings('ID', cached()!, { categories: ['ב', ...cached()!.settings.categories] })
+  assert.equal(catsOf(cached()!)[KEYWORD], 'ג')
+  assert.deepEqual(cached()!.settings.aliases, { 'סופר ומכולת': 'ג' })
+})
+
+test('deleting a renamed category sends its transactions to other', async () => {
+  threeRows()
+  await load('ID')
+  await rename('סופר ומכולת', 'ב')
+  await saveSettings('ID', cached()!, { categories: cached()!.settings.categories.filter((c) => c !== 'ב') })
+  assert.deepEqual(catsOf(cached()!), { [KEYWORD]: OTHER, [HINT]: 'אוכל בחוץ', [RULE]: OTHER })
+})
+
+test('a new category with an old built-in name means itself, also after it is deleted', async () => {
+  threeRows()
+  await load('ID')
+  await rename('סופר ומכולת', 'ב')
+  await saveSettings('ID', cached()!, { categories: ['סופר ומכולת', ...cached()!.settings.categories] })
+  assert.equal(catsOf(cached()!)[KEYWORD], 'סופר ומכולת')
+  assert.equal(setting('aliases'), '{}')
+  await saveSettings('ID', cached()!, { categories: cached()!.settings.categories.filter((c) => c !== 'סופר ומכולת') })
+  assert.equal(catsOf(cached()!)[KEYWORD], OTHER)
+})
+
+test('two renames of the same category from the same screen data end at the last name', async () => {
+  threeRows()
+  const d = await load('ID')
+  await Promise.all([rename('סופר ומכולת', 'ב', d), rename('אוכל בחוץ', 'ד', d), rename('סופר ומכולת', 'ג', d)])
+  assert.deepEqual(catsOf(cached()!), { [KEYWORD]: 'ג', [HINT]: 'ד', [RULE]: 'ג' })
+  assert.deepEqual(cached()!.settings.aliases, { 'סופר ומכולת': 'ג', 'ב': 'ג', 'אוכל בחוץ': 'ד' })
+})
+
+test('a rename from an old screen, after another device renamed and added, keeps one category', async () => {
+  threeRows()
+  const d = await load('ID')
+  await rename('סופר ומכולת', 'ב', d)
+  await saveSettings('ID', cached()!, { categories: ['חדש', ...cached()!.settings.categories] })
+  await rename('סופר ומכולת', 'ג', d)
+  const { categories } = cached()!.settings
+  assert.deepEqual([categories.includes('ב'), categories.includes('ג'), categories.includes('חדש')], [false, true, true])
+  assert.equal(catsOf(cached()!)[KEYWORD], 'ג')
+})
+
+test('aliases: the list wins, cycles and dead ends go to other', () => {
+  const resolve = categoryResolver({ ...DEFAULT_SETTINGS, categories: ['א', 'ג', OTHER], aliases: { 'א': 'ג', '1': '2', '2': 'ג', x: 'y', y: 'x', z: 'gone' } })
+  assert.deepEqual(['א', '1', 'x', 'z', 'constructor', CARD_PAYMENT].map(resolve), ['א', 'ג', OTHER, OTHER, OTHER, CARD_PAYMENT])
+})
+
+test('broken aliases in the sheet or an old cache are ignored', async () => {
+  threeRows()
+  for (const bad of ['', '{', 'null', '[]', '["a"]', '5', '"x"', '{"סופר ומכולת":{"a":1},"אוכל בחוץ":"","__proto__":"x"}', JSON.stringify({ [OTHER]: 'ביטוחים', [INCOME]: 'ביטוחים', 'סופר ומכולת': INCOME })]) {
+    sheet._settings = [['key', 'value'], ['aliases', bad]]
+    const d = await load('ID')
+    assert.deepEqual(catsOf(d), { [KEYWORD]: 'סופר ומכולת', [HINT]: 'אוכל בחוץ', [RULE]: 'סופר ומכולת' }, bad)
+    assert.equal(d.settings.aliases[OTHER], undefined)
+    await saveSettings('ID', d, { budget: 7 })
+    assert.equal(setting('aliases'), bad) // untouched by an unrelated save
+    await rename('סופר ומכולת', 'ב')
+    assert.equal(catsOf(cached()!)[KEYWORD], 'ב', bad)
+  }
+  const { aliases: _, ...old } = cached()!.settings
+  assert.equal(txsOf({ ...cached()!, settings: old as Settings }).length, 3)
+})
+
+test('category names that cannot be used', () => {
+  const list = ['א', 'ב ג', OTHER]
+  assert.equal(categoryNameError('חדש', list), null)
+  assert.ok(categoryNameError('  ', list))
+  for (const n of ['א', ' א ', 'ב  ג', OTHER, INCOME, CARD_PAYMENT]) assert.ok(categoryNameError(n, list), n)
+  assert.equal(categoryNameError(' א ', list, 'א'), null) // its own name
+})
+
+test('a rename cannot take a name whose transactions belong to another category', async () => {
+  threeRows()
+  await load('ID')
+  await rename('סופר ומכולת', 'ב')
+  await rename('ב', 'ג')
+  const s = cached()!.settings
+  for (const n of ['סופר ומכולת', ' סופר  ומכולת ', 'ב']) {
+    assert.match(renameError(n, s, 'אוכל בחוץ')!, /היה של "ג"/)
+    assert.equal(renameError(n, s, 'ג'), null) // back to its own old name
+    assert.equal(categoryNameError(n, s.categories), null) // a new category may still use it
+  }
+  assert.equal(renameError('חדש', s, 'אוכל בחוץ'), null)
+  assert.ok(renameError('ביטוחים', s, 'אוכל בחוץ'))
+  const deleted = { ...s, categories: s.categories.filter((c) => c !== 'ג') }
+  assert.equal(renameError('ב', deleted, 'אוכל בחוץ'), null)
 })
