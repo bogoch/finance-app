@@ -1,17 +1,19 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Tx } from '../lib/model.ts'
-import { findInstallments, findRecurring, type Recurring as Rec } from '../lib/recurring.ts'
+import { expectedCharges, findInstallments, findRecurring, type Recurring as Rec } from '../lib/recurring.ts'
 import { Card, Money, Sheet, catColor, monthName, shortDate, todayIso } from '../ui.tsx'
 
 export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
   const today = todayIso()
   const items = useMemo(() => findRecurring(txs, today), [txs, today])
-  const plans = useMemo(() => findInstallments(txs), [txs])
+  const plans = useMemo(() => findInstallments(txs, today), [txs, today])
   const [open, setOpen] = useState<Rec | null>(null)
   const active = items.filter((r) => r.active)
   const stopped = items.filter((r) => !r.active)
   const monthly = active.reduce((s, r) => s + r.amount, 0) + plans.reduce((s, p) => s + p.amount, 0)
-  const upcoming = [...active].filter((r) => r.next >= today).sort((a, b) => (a.next < b.next ? -1 : 1)).slice(0, 3)
+  // Late ones first, then the soonest, also when they are next month.
+  const waiting = expectedCharges(active, today).filter((r) => r.next < today)
+  const upcoming = [...waiting, ...active.filter((r) => r.next >= today).sort((a, b) => (a.next < b.next ? -1 : 1))].slice(0, 3)
 
   return (
     <div class="stack">
@@ -25,7 +27,7 @@ export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
           <div class="upcoming">
             <span class="muted small">החיובים הבאים</span>
             {upcoming.map((r) => (
-              <span class="up-chip"><b>{shortDate(r.next)}</b> <bdi>{r.name}</bdi> <Money value={r.amount} /></span>
+              <span class="up-chip"><b>{r.late && 'היה צפוי ב-'}{shortDate(r.next)}</b> <bdi>{r.name}</bdi> <Money value={r.amount} /></span>
             ))}
           </div>
         )}
@@ -83,7 +85,7 @@ export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
             <p class="sheet-amount"><Money value={open.amount} /> <span class="muted small">לחודש</span></p>
             <dl class="details">
               <dt>יום חיוב</dt><dd>בסביבות ה-{open.day} לחודש</dd>
-              <dt>החיוב הבא</dt><dd>{open.active ? shortDate(open.next) : 'לא צפוי'}</dd>
+              <dt>החיוב הבא</dt><dd>{open.late ? `היה צפוי ב-${shortDate(open.next)}` : open.active ? shortDate(open.next) : 'לא צפוי'}</dd>
               <dt>בשנה</dt><dd><Money value={open.amount * 12} /></dd>
               <dt>קטגוריה</dt><dd>{open.category}</dd>
             </dl>
@@ -108,7 +110,7 @@ function RecRow({ r, cats, onClick, muted = false }: { r: Rec; cats: string[]; o
         <span class="rec-main">
           <span class="rec-name"><i class="dot" style={{ background: catColor(r.category, cats) }} /><bdi>{r.name}</bdi></span>
           <span class="tx-sub">
-            {r.active ? `בערך ב-${r.day} לחודש` : `חויב לאחרונה ב-${shortDate(r.last)}`} · {r.months} חודשים
+            {r.late ? `היה צפוי ב-${shortDate(r.next)}` : r.active ? `בערך ב-${r.day} לחודש` : `חויב לאחרונה ב-${shortDate(r.last)}`} · {r.months} חודשים
           </span>
         </span>
         <span class="rec-amount">

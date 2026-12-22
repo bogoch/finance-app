@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { daySpread, rowsToTxs } from '../src/lib/model.ts'
-import { findInstallments, findRecurring } from '../src/lib/recurring.ts'
+import { expectedCharges, findInstallments, findRecurring } from '../src/lib/recurring.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
 let n = 0
@@ -34,7 +34,7 @@ test('installments: latest state, remaining amount and end month', () => {
     r('11/02/2026', -100, 'ביטוח רכב', 'תשלום 7  מתוך 10'),
     r('05/02/2026', -50, 'מקרר', 'תשלום 3 מתוך 3'),
   ], new Map())
-  const p = findInstallments(txs)
+  const p = findInstallments(txs, '2026-03-10')
   assert.equal(p.length, 1)
   assert.equal(p[0].paid, 7)
   assert.equal(p[0].remaining, 300)
@@ -60,11 +60,122 @@ test('installment with a rounding remainder in the first payment finishes cleanl
     r('01/02/2026', -100, 'טלוויזיה', 'תשלום 2 מתוך 3'),
     r('01/03/2026', -100, 'טלוויזיה', 'תשלום 3 מתוך 3'),
   ], new Map())
-  assert.deepEqual(findInstallments(txs), [])
+  assert.deepEqual(findInstallments(txs, '2026-03-10'), [])
 })
 
 test('daySpread treats the month as a circle', () => {
   assert.equal(daySpread([30, 1]), 2)
   assert.equal(daySpread([2, 3, 4]), 2)
   assert.equal(daySpread([1, 15]), 14)
+})
+
+const plans = (today: string, ...rows: unknown[][]) => findInstallments(rowsToTxs([H, ...rows], new Map()), today)
+
+test('installments: a plan long overdue is not active', () => {
+  const rows = [r('05/01/2026', -100, 'ספה', 'תשלום 2 מתוך 10')]
+  assert.equal(plans('2026-03-20', ...rows).length, 1) // expected 05/02, 43 days late
+  assert.equal(plans('2026-03-25', ...rows).length, 0)
+})
+
+test('installments: a bigger first payment and month-end drift stay one plan', () => {
+  const p = plans('2026-04-05',
+    r('31/01/2026', -140, 'ספה', 'תשלום 1 מתוך 10'), r('02/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10'), r('30/03/2026', -100, 'ספה', 'תשלום 3 מתוך 10'))
+  assert.equal(p.length, 1)
+  assert.equal(p[0].paid, 3)
+})
+
+test('installments: an odd last payment closes its plan', () => {
+  assert.deepEqual(plans('2026-03-20', r('05/02/2026', -100, 'ספה', 'תשלום 2 מתוך 3'), r('05/03/2026', -112, 'ספה', 'תשלום 3 מתוך 3')), [])
+})
+
+test('installments: same shop and length, different start months are two plans', () => {
+  const p = plans('2026-03-20',
+    r('05/01/2026', -104, 'ספה', 'תשלום 1 מתוך 10'), r('05/02/2026', -100, 'ספה', 'תשלום 2 מתוך 10'), r('05/03/2026', -100, 'ספה', 'תשלום 3 מתוך 10'),
+    r('07/02/2026', -100, 'ספה', 'תשלום 1 מתוך 10'), r('07/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10'))
+  assert.deepEqual(p.map((x) => x.paid).sort(), [2, 3])
+  assert.equal(new Set(p.map((x) => x.key)).size, 2)
+})
+
+test('installments: same start month, clearly different amounts are two plans', () => {
+  const both = plans('2026-03-20',
+    r('05/02/2026', -153, 'ספה', 'תשלום 1 מתוך 10'), r('05/02/2026', -100, 'ספה', 'תשלום 1 מתוך 10'),
+    r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10'), r('05/03/2026', -150, 'ספה', 'תשלום 2 מתוך 10'))
+  assert.deepEqual(both.map((x) => [x.paid, x.amount]).sort(), [[2, 100], [2, 150]])
+  // only different payment numbers seen
+  const partial = plans('2026-03-20', r('05/02/2026', -100, 'ספה', 'תשלום 4 מתוך 10'), r('05/03/2026', -250, 'ספה', 'תשלום 5 מתוך 10'))
+  assert.equal(partial.length, 2)
+})
+
+test('installments: payments dated in the future are not paid yet', () => {
+  const p = plans('2026-03-20', r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 4'), r('05/04/2026', -100, 'ספה', 'תשלום 3 מתוך 4'), r('05/05/2026', -100, 'ספה', 'תשלום 4 מתוך 4'))
+  assert.equal(p.length, 1)
+  assert.equal(p[0].paid, 2)
+  assert.equal(p[0].remaining, 200)
+  const fresh = plans('2026-03-20', r('05/04/2026', -100, 'ספה', 'תשלום 1 מתוך 4'))[0]
+  assert.equal(fresh.paid, 0)
+  assert.equal(fresh.remaining, 400)
+  assert.equal(fresh.endMonth, '2026-07')
+})
+
+const gym = () => [r('12/10/2026', -30, 'GYM'), r('12/11/2026', -30, 'GYM')]
+const expected = (today: string, ...rows: unknown[][]) =>
+  expectedCharges(findRecurring(rowsToTxs([H, ...rows], new Map()), today), today).map((x) => [x.name, x.next, x.late])
+
+test('a late recurring charge stays expected, and is called late only when newer data exists', () => {
+  assert.deepEqual(expected('2026-12-12', ...gym()), [['GYM', '2026-12-12', false]])
+  assert.deepEqual(expected('2026-12-15', ...gym(), r('14/12/2026', -9, 'קפה')), [['GYM', '2026-12-12', true]])
+  // the card has nothing newer than the expected date: still expected, no claim
+  assert.deepEqual(expected('2026-12-15', ...gym(), r('12/12/2026', -9, 'קפה')), [['GYM', '2026-12-12', false]])
+  // newer data only on another card, or only dated in the future
+  const other = r('14/12/2026', -9, 'קפה')
+  other[5] = '2222'
+  assert.deepEqual(expected('2026-12-15', ...gym(), other, r('28/12/2026', -9, 'קפה')), [['GYM', '2026-12-12', false]])
+  // too long: gone
+  assert.deepEqual(expected('2026-12-23', ...gym(), r('22/12/2026', -9, 'קפה')), [])
+  // it arrived
+  assert.deepEqual(expected('2026-12-15', ...gym(), r('13/12/2026', -30, 'GYM'), r('14/12/2026', -9, 'קפה')), [])
+})
+
+test('a charge that was due at the end of last month is still expected; next month is not', () => {
+  assert.deepEqual(expected('2026-12-03', r('30/09/2026', -30, 'GYM'), r('30/10/2026', -30, 'GYM'), r('02/12/2026', -9, 'קפה')), [['GYM', '2026-11-30', true]])
+  assert.deepEqual(expected('2026-12-15', r('12/11/2026', -30, 'GYM'), r('12/12/2026', -30, 'GYM')), [])
+})
+
+test('a recurring charge already listed with a future date is still expected', () => {
+  assert.deepEqual(expected('2026-12-10', ...gym(), r('12/12/2026', -30, 'GYM')), [['GYM', '2026-12-12', false]])
+})
+
+test('installments: a first payment three times the rest, or a small last one, is still one plan', () => {
+  const p = plans('2026-04-10',
+    r('05/02/2026', -300, 'ספה', 'תשלום 1 מתוך 10'), r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10'), r('05/04/2026', -100, 'ספה', 'תשלום 3 מתוך 10'))
+  assert.deepEqual(p.map((x) => x.paid), [3])
+  assert.deepEqual(plans('2026-04-10',
+    r('05/02/2026', -100, 'ספה', 'תשלום 1 מתוך 3'), r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 3'), r('05/04/2026', -40, 'ספה', 'תשלום 3 מתוך 3')), [])
+})
+
+test('installments: a postponed month does not show the plan twice', () => {
+  const p = plans('2026-05-10',
+    r('05/02/2026', -100, 'ספה', 'תשלום 1 מתוך 10'), r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10'), r('05/05/2026', -100, 'ספה', 'תשלום 3 מתוך 10'))
+  assert.deepEqual(p.map((x) => x.paid), [3])
+  assert.deepEqual(plans('2026-03-10', r('28/01/2026', -130, 'ספה', 'תשלום 1 מתוך 10'), r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10')).map((x) => x.paid), [2])
+  // two equal plans, only one of them moved on: both are still running
+  const two = plans('2026-05-10',
+    r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10'), r('28/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10'), r('05/05/2026', -100, 'ספה', 'תשלום 3 מתוך 10'))
+  assert.deepEqual(two.map((x) => x.paid).sort(), [2, 3])
+})
+
+test('installments: after a bigger first payment, what is left uses the next listed amount', () => {
+  const [p] = plans('2026-02-10', r('05/02/2026', -300, 'ספה', 'תשלום 1 מתוך 4'), r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 4'))
+  assert.deepEqual([p.paid, p.amount, p.remaining], [1, 100, 300])
+})
+
+test('a charge stays late for the full 10 days after a 31-day month', () => {
+  const rows = [r('12/11/2026', -30, 'GYM'), r('12/12/2026', -30, 'GYM'), r('21/01/2027', -9, 'קפה')]
+  assert.deepEqual(expected('2027-01-22', ...rows), [['GYM', '2027-01-12', true]])
+  assert.deepEqual(expected('2027-01-23', ...rows), [])
+})
+
+test('installments: a second plan one payment ahead does not hide a plan that is on time', () => {
+  const two = plans('2026-12-22', r('05/12/2026', -100, 'ספה', 'תשלום 4 מתוך 10'), r('20/12/2026', -100, 'ספה', 'תשלום 5 מתוך 10'))
+  assert.deepEqual(two.map((x) => x.paid).sort(), [4, 5])
 })

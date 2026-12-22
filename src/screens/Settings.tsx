@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'preact/hooks'
 import { readSheet } from 'read-excel-file/browser'
 import type { Ctx } from '../App.tsx'
-import { OTHER, displayName, parseRuleKey, spend, type Settings, type Tx } from '../lib/model.ts'
+import { OTHER, displayName, spend, upTo, parseRuleKey, type Settings, type Tx } from '../lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
-import { Card, Icon, Money, catColor, todayIso } from '../ui.tsx'
+import { Card, Icon, Total, catColor, todayIso } from '../ui.tsx'
 import { getGhToken, setGhToken, testToken } from '../lib/github.ts'
 
 export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
@@ -134,7 +134,7 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       </Card>
 
       <Card title="חשבון">
-        <p class="muted small">{txs.length} עסקאות בגיליון · סך הכל הוצאות <Money value={Math.round(spend(txs))} /></p>
+        <p class="muted small">{txs.length} עסקאות בגיליון · סך הכל הוצאות <Total value={Math.round(spend(upTo(txs, todayIso())))} /></p>
         <div class="action-row">
           <button class="btn" onClick={() => dispatchEvent(new Event('fa:signout'))}>התנתקות מ-Google</button>
           <button class="btn danger" onClick={() => { if (confirm('לנתק את הגיליון מהאפליקציה בטלפון הזה? הנתונים בגיליון לא יימחקו.')) { clearAll(); location.reload() } }}>ניתוק הגיליון</button>

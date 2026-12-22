@@ -38,6 +38,9 @@ export function Money({ value, signed = false }: { value: number; signed?: boole
   return <bdi class="money" dir="ltr">{s}₪{fmt(Math.abs(value))}</bdi>
 }
 
+/** A sum of spending: shows the minus when refunds are bigger than the spending. */
+export const Total = ({ value }: { value: number }) => <Money value={value} signed={value < 0} />
+
 export function Card({ children, title, action, class: cls = '' }: { children: ComponentChildren; title?: string; action?: ComponentChildren; class?: string }) {
   return (
     <section class={`card ${cls}`}>
