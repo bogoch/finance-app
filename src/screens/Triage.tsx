@@ -3,7 +3,7 @@ import type { Ctx } from '../App.tsx'
 import { OTHER, pickable, type Tx } from '../lib/model.ts'
 import { cached, ruleOf, saveRules } from '../lib/store.ts'
 import { back, choose, requeue, restore, skip, startTriage, suggestCategory, triageSummary, type Choice, type Triage, type TriageItem } from '../lib/triage.ts'
-import { Money, dayLabel, todayIso } from '../ui.tsx'
+import { Money, Name, dayLabel, todayIso } from '../ui.tsx'
 
 // Choices whose save hasn't finished. They outlive the sheet, so opening it again doesn't offer these merchants.
 const onTheWay = new Map<string, Choice>()
@@ -91,7 +91,7 @@ export function TriageRun({ items, txs, ctx, onClose }: { items: TriageItem[]; t
         <span class="bar" aria-hidden="true"><span class="fill" style={{ inlineSize: `${(s.at / s.items.length) * 100}%` }} /></span>
       </div>
       <div aria-live="polite" aria-atomic="true">
-        <h3 class="triage-name"><bdi>{item.name}</bdi></h3>
+        <h3 class="triage-name"><Name>{item.name}</Name></h3>
         <p class="sheet-amount"><Money value={item.total} /></p>
         <p class="muted small">{charges(item.count)} · {item.count > 1 ? 'אחרון: ' : ''}{dayLabel(item.last, todayIso())}</p>
       </div>

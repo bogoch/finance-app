@@ -101,6 +101,12 @@ body:has(.update-bar) .content { padding-block-end: calc(160px + env(safe-area-i
 .stack { display: flex; flex-direction: column; gap: 14px; }
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .stack > *, .grid-2 > * { min-inline-size: 0; }
+/* Two stacks, one under the other on a phone and side by side on desktop. DOM order is the reading order. */
+.cols { display: flex; flex-direction: column; gap: 14px; }
+@media (min-width: 1000px) {
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .cols .budget-btn { flex: none; } /* a long category name wraps, not the button */
+}
 @media (min-width: 1000px) { .grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
 .card { background: var(--surface); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); border: 1px solid var(--line); }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-block-end: 10px; }
@@ -179,12 +185,11 @@ body:has(.update-bar) .content { padding-block-end: calc(160px + env(safe-area-i
 .alerts-more { align-self: center; }
 .updated { text-align: center; color: var(--text-2); font-size: 0.875rem; display: flex; justify-content: center; align-items: center; gap: 6px; }
 .updated.stale { color: var(--up); font-weight: 600; }
-.quiet-note { margin: -8px 0 0; text-align: center; font-size: 0.875rem; }
+.quiet-note { margin: 0; text-align: center; font-size: 0.875rem; }
 .quiet-note a { display: inline-block; padding: 12px 8px; color: var(--warn-ink); }
 .quiet-note span { display: block; }
 #accounts, #bank-upload, #categories, #update-now { scroll-margin-block-start: 72px; }
 .bank-note a { color: var(--text-2); }
-.quiet-note + .bank-note { margin-block-start: -14px; }
 
 /* Transactions */
 .tx-list { list-style: none; margin: 0; padding: 0; }
@@ -244,6 +249,12 @@ body.sheet-open { overflow: hidden; }
 .triage-nav .btn { flex: 1; }
 
 /* Months */
+/* Desktop: chart and its breakdown in one column, money in and out beside them. */
+@media (min-width: 1000px) {
+  .months { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; align-items: start; }
+  .months > * { grid-column: 1; }
+  .months > :last-child { grid-column: 2; grid-row: 1 / span 2; }
+}
 .chart { inline-size: 100%; block-size: auto; max-block-size: 300px; display: block; overflow: visible; }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
 .chart .baseline { stroke: var(--text-2); stroke-width: 1; opacity: 0.6; }
@@ -255,8 +266,9 @@ body.sheet-open { overflow: hidden; }
 .chart .axis-label { fill: var(--text-2); font-size: 11px; }
 .chart .axis-label.sel { fill: var(--text); font-weight: 650; }
 .cmp { inline-size: 100%; border-collapse: collapse; font-size: 0.9rem; }
-.cmp td:first-child { overflow-wrap: anywhere; }
-.cmp td:not(:first-child), .cmp th:not(:first-child) { white-space: nowrap; }
+/* Names wrap between words (only a very long word breaks); on a narrow screen the badge drops under the average. */
+.cmp-name { display: block; min-inline-size: 6em; overflow-wrap: anywhere; }
+.cmp .badge { display: inline-block; white-space: nowrap; }
 .cmp th { text-align: start; font-weight: 600; color: var(--text-2); font-size: 0.8rem; padding: 6px 4px; border-block-end: 1px solid var(--line); }
 .cmp td { padding: 9px 4px; border-block-end: 1px solid var(--line); }
 .badge { margin-inline-start: 6px; font-size: 0.75rem; font-weight: 650; padding: 2px 6px; border-radius: 6px; }
@@ -358,12 +370,12 @@ body:has(.update-bar) .low-toast { inset-block-end: calc(env(safe-area-inset-bot
 .upcoming-note { margin-block-start: 10px; }
 .upcoming-note a { color: var(--brand); }
 
+/* The tall category card gets its own column, the rest stack beside it, so an optional card leaves no hole.
+   The last row takes the spare height when the categories are the taller side. */
 @media (min-width: 1000px) {
-  .home-grid { grid-template-areas: "pace cats" "recent insights" "recent ."; }
-  .home-grid .area-insights { grid-area: insights; }
-  .home-grid .area-pace { grid-area: pace; }
-  .home-grid .area-cats { grid-area: cats; }
-  .home-grid .area-recent { grid-area: recent; }
+  .home-grid { grid-template-rows: auto auto 1fr; }
+  .home-grid > * { grid-column: 1; }
+  .home-grid > .area-cats { grid-column: 2; grid-row: 1 / span 3; }
 }
 
 /* Transactions: day totals, merchant box */
@@ -407,7 +419,7 @@ body:has(.update-bar) .low-toast { inset-block-end: calc(env(safe-area-inset-bot
 
 .cat-label { display: flex; align-items: center; gap: 8px; min-inline-size: 0; overflow-wrap: anywhere; }
 .cat-label .dot { flex: none; }
-.cat-label > .small { flex: none; }
+.cat-label > .small { flex: none; white-space: nowrap; }
 .cat-main { display: flex; flex-direction: column; align-items: flex-start; min-inline-size: 0; flex: 1; }
 .budget-btn { min-block-size: 44px; padding: 0 4px; margin-inline-start: 14px; border: none; background: none; color: var(--text-2); font-size: 0.875rem; cursor: pointer; text-align: start; }
 .budget-btn.unset { color: var(--brand); }

@@ -151,7 +151,7 @@ const CARD_CATEGORY_HINTS: Record<string, string> = {
 
 export function normalizeMerchant(description: string): string {
   let s = description.trim().replace(/\s+/g, ' ')
-  // "AMAZON MKTPL*510Y64RB2" -> "AMAZON MKTPL"
+  // "AMAZON MKTPL*123A45BC6" -> "AMAZON MKTPL"
   s = s.replace(/\*.*$/, '')
   // drop long digit runs and trailing reference codes
   s = s.replace(/\b[A-Z0-9]*\d[A-Z0-9]{4,}\b/gi, '').replace(/\d{3,}/g, '')
@@ -478,12 +478,15 @@ export function lastMonthSummary(txs: Tx[], today: string) {
   if (cur.total <= 0) return null
   const top = cur.categories[0]
   const income = txs.filter((t) => monthKey(t.date) === m && t.category === INCOME).reduce((s, t) => s + t.amount, 0)
+  // Bank spending of the month before that this month's bank rows don't reach: a lower total would only mean a missing file.
+  const bankDay = Math.max(0, ...txs.filter((t) => t.source === 'bank' && monthKey(t.date) >= m).map((t) => (monthKey(t.date) > m ? 31 : Number(t.date.slice(8, 10)))))
+  const partial = spend(txs.filter((t) => t.source === 'bank' && isSpending(t) && monthKey(t.date) === addMonths(m, -1) && Number(t.date.slice(8, 10)) > bankDay)) > before.total * 0.05
   return {
     month: m,
     total: cur.total,
-    change: before.total > 0 ? (cur.total - before.total) / before.total : null,
+    change: before.total > 0 && !partial ? (cur.total - before.total) / before.total : null,
     top: top ? { category: top.category, total: top.total } : null,
-    saved: income > 0 ? income - cur.total : null,
+    saved: income > 0 && !partial ? income - cur.total : null,
   }
 }
 
@@ -605,14 +608,14 @@ function isNextPayment(a: Tx, b: Tx): boolean {
   return !!x && !!y && a.merchant === b.merchant && x[2] === y[2] && Number(y[1]) === Number(x[1]) + 1
 }
 
-/** Shorter merchant name for display: drops order codes like "AMAZON MKTPL*510Y64RB2" -> "AMAZON MKTPL". */
+/** Shorter merchant name for display: drops order codes like "AMAZON MKTPL*123A45BC6" -> "AMAZON MKTPL". */
 export function displayName(desc: string): string {
   let s = desc.trim()
   const star = s.indexOf('*')
   if (star >= 0) {
     const before = s.slice(0, star).trim()
     const after = s.slice(star + 1).trim()
-    // "HS *kkstoreclothes" -> the shop is after the star; "AMAZON MKTPL*510Y64RB2" -> before it
+    // "HS *kkstoreclothes" -> the shop is after the star; "AMAZON MKTPL*123A45BC6" -> before it
     s = before.length >= 4 || !after ? before : after
   }
   const words = s.split(/\s+/).filter((w) => !(w.length >= 5 && /\d/.test(w) && /[A-Za-z]/.test(w)))
@@ -711,9 +714,25 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
 }
 
 export function fmt(n: number): string {
+  if (Math.abs(n) < 0.005) n = 0 // never "-0"
   const whole = Math.abs(n) >= 1000 || Number.isInteger(n)
   return n.toLocaleString('he-IL', { maximumFractionDigits: whole ? 0 : 2, minimumFractionDigits: whole ? 0 : 2 })
 }
+
+/** A counted noun: Hebrew says "one" in words ("עסקה אחת"), so it gets its own phrase. */
+export const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`)
+
+/** The badge comparing a month to an average: a percent, "פי N" for huge jumps, "חדש" from practically nothing. */
+export function changeLabel(now: number, avg: number): { up: boolean; text: string; ltr: boolean } | null {
+  if (avg < 10) return now >= 10 ? { up: true, text: 'חדש', ltr: false } : null
+  const diff = (now - avg) / avg
+  if (Math.abs(diff) < 0.15) return null
+  if (diff > 3) return { up: true, text: `פי ${Math.round(now / avg)}`, ltr: false }
+  return { up: diff > 0, text: `${diff > 0 ? '+' : '-'}${Math.round(Math.abs(diff) * 100)}%`, ltr: true }
+}
+
+/** A merchant name with any Hebrew in it reads right to left, even when it starts in English. */
+export const nameDir = (name: string): 'rtl' | undefined => (/[\u05d0-\u05ea]/.test(name) ? 'rtl' : undefined)
 
 export const BANK_REMIND_DAYS = 35
 

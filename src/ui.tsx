@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { fmt } from './lib/model.ts'
+import { fmt, nameDir } from './lib/model.ts'
 
 const PATHS: Record<string, string> = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
@@ -38,6 +38,9 @@ export function Money({ value, signed = false }: { value: number; signed?: boole
   const s = signed && !neg && value > 0 ? '+' : neg && signed ? '-' : ''
   return <bdi class="money" dir="ltr">{s}₪{fmt(Math.abs(value))}</bdi>
 }
+
+/** A merchant name, isolated from the text around it. */
+export const Name = ({ children }: { children: string }) => <bdi dir={nameDir(children)}>{children}</bdi>
 
 /** A sum of spending: shows the minus when refunds are bigger than the spending. */
 export const Total = ({ value }: { value: number }) => <Money value={value} signed={value < 0} />
@@ -112,7 +115,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     el.focus({ preventScroll: true })
 
     let own = !leaving
-    const push = () => history.pushState({ sheet: true }, '')
+    const push = () => history.pushState({ ...history.state, sheet: true }, '') // keeps the screen's scroll key
     if (own) push()
     const onPop = () => {
       if (own) return close.current()
@@ -150,7 +153,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     <div class={`sheet-backdrop ${open ? '' : 'closing'}`} onClick={(e) => { if (e.detail < 2) onClose() }}>
       <div class="sheet" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={last.current.title} onClick={(e) => e.stopPropagation()}>
         <div class="sheet-head">
-          <h2><bdi>{last.current.title}</bdi></h2>
+          <h2><Name>{last.current.title}</Name></h2>
           <button class="icon-btn" aria-label="סגירה" onClick={onClose}><Icon name="close" /></button>
         </div>
         <div class="sheet-body">{last.current.children}</div>
