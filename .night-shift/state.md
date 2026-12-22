@@ -1,9 +1,9 @@
-## עכשיו (03:07)
-רץ: אופליין, מחשב, זה לא מנוי
-נכנסו: 13 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: סיווג מהיר של כל מה שב"אחר"
-![](https://raw.githubusercontent.com/bogoch/finance-app/claude/night-shift-2026-12-22/.night-shift/reports/2026-12-22/10/after-run.jpg)
-בריאות: טסטים 126/126 · build עובר
+## עכשיו (03:09)
+רץ: אופליין, מחשב, זיהוי רשתות
+נכנסו: 14 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: "זה לא חיוב קבוע" לזיהוי שגוי
+![](https://raw.githubusercontent.com/bogoch/finance-app/claude/night-shift-2026-12-22/.night-shift/reports/2026-12-22/16/after-sheet-390.jpg)
+בריאות: טסטים 131/131 · build עובר
 הבא בתור: משתמש מדומה, סקירה של כל הלילה, דוח בוקר
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית `stop`
 
@@ -27,3 +27,4 @@
 - #14 · opus · shipped, review clean (2 nits applied) · 03:04
 - Moonshot · opus · draft PR 12 (base: night branch) after headline fix and shared helpers with #19 · 03:04
 - #10 · opus · shipped after 1 fix round (says how far a choice reaches; double tap on back) · 03:07
+- #16 · opus · shipped after copy fix (rent is not a subscription either) · 03:09
