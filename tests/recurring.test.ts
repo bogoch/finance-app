@@ -246,3 +246,12 @@ test('bankAsOf: newest bank row that already happened', () => {
   assert.equal(at(b('01/12/2026', -5, 'א'), b('30/12/2026', -5, 'א'), r('20/12/2026', -5, 'ב')), '2026-12-01')
   assert.equal(at(r('20/12/2026', -5, 'ב')), null)
 })
+
+test('a bank charge the file does not reach yet is assumed for this month only', () => {
+  const rows = ['10/09/2026', '10/10/2026', '10/11/2026'].map((d) => b(d, -3000, 'ארנונה'))
+  const at = (today: string, ...more: unknown[][]) => find(today, 'ארנונה', ...rows, b('18/11/2026', -10, 'עמלה'), ...more).assumed
+  assert.equal(at('2026-12-22'), true)
+  assert.equal(at('2026-12-09'), false) // still ahead, so it is in the expected list
+  assert.equal(at('2026-12-22', b('10/12/2026', -3000, 'ארנונה')), false)
+  assert.equal(at('2026-12-22', b('18/12/2026', -10, 'עמלה')), false) // the file covers the 10th and it isn't there
+})

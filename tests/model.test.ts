@@ -11,7 +11,7 @@ const row = (date: string, amount: number, desc: string, cat = '', hash = `${dat
 const rowM = (date: string, amount: number, desc: string, memo: string, hash: string) => [date, amount, desc, memo, '', '1111', hash, '', '2026-01-01', 'moneyman', '', 'ILS']
 
 test('normalizeMerchant strips reference codes', () => {
-  assert.equal(normalizeMerchant('AMAZON MKTPL*510Y64RB2'), 'amazon mktpl')
+  assert.equal(normalizeMerchant('AMAZON MKTPL*123A45BC6'), 'amazon mktpl')
   assert.equal(normalizeMerchant('AMAZON MKTPL 5X7I048'), 'amazon mktpl')
   assert.equal(normalizeMerchant('  רמי לוי  - גוש עציון '), 'רמי לוי - גוש עציון')
 })
@@ -71,8 +71,8 @@ test('price alert ignores shops with varying purchases, FX wobble, installments 
 })
 
 test('displayName drops order codes', () => {
-  assert.equal(displayName('AMAZON MKTPL*510Y64RB2'), 'AMAZON MKTPL')
-  assert.equal(displayName('GOOGLE G1AI101M'), 'GOOGLE')
+  assert.equal(displayName('AMAZON MKTPL*123A45BC6'), 'AMAZON MKTPL')
+  assert.equal(displayName('GOOGLE A1BC234D'), 'GOOGLE')
   assert.equal(displayName('HS *kkstoreclothes'), 'kkstoreclothes')
   assert.equal(displayName('שומרה ביטוח חובה'), 'שומרה ביטוח חובה')
   assert.equal(displayName('GOOGLE GOOGLE ONE 01'), 'GOOGLE ONE')
@@ -113,7 +113,7 @@ test('keyword matching: Latin words must start a word, Hebrew matches inside', (
   const cat = (d: string) => rowsToTxs([H, row('01/01/2026', -10, d)], new Map())[0].category
   assert.equal(cat('העברה בBIT'), 'העברות')
   assert.equal(cat('ORBIT STORE'), 'אחר')
-  assert.equal(cat('AMZNMktplace*BT8EM9234'), 'קניות אונליין')
+  assert.equal(cat('AMZNMktplace*AB1CD2345'), 'קניות אונליין')
   assert.equal(cat('סופר-פארם רמות'), 'בריאות')
   assert.equal(cat('יס פלאנט י-ם'), 'בילויים')
 })
@@ -177,6 +177,18 @@ test('last month summary only in the first week', () => {
   assert.equal(s.change, 1)
   assert.equal(s.top?.category, 'סופר ומכולת')
   assert.equal(lastMonthSummary(txs, '2026-04-12'), null)
+})
+
+test('last month summary does not call missing bank rows a saving', () => {
+  const bank = (date: string, amount: number, desc: string) => [date, amount, desc, '', '', 'בנק', date + desc, '', '2026-04-01', 'bank-upload', '', 'ILS']
+  const at = (...rows: unknown[][]) => {
+    const s = lastMonthSummary(rowsToTxs([H, bank('20/02/2026', -1000, 'ארנונה'), row('10/03/2026', -150, 'רמי לוי'), bank('05/03/2026', 5000, 'משכורת'), ...rows], new Map()), '2026-04-03')!
+    return [s.change === null, s.saved === null]
+  }
+  assert.deepEqual(at(), [true, true])
+  assert.deepEqual(at(bank('20/03/2026', -1000, 'ארנונה')), [false, false])
+  assert.deepEqual(at(bank('01/04/2026', -10, 'עמלה')), [false, false]) // the file covers all of March
+  assert.deepEqual(at(bank('20/03/2026', -1000, 'ארנונה'), bank('28/02/2026', -10, 'עמלה')), [false, false]) // a small late fee doesn't matter
 })
 
 test('a user rule never turns a bank card bill into spending', () => {
@@ -522,4 +534,20 @@ test('alerts point at the transaction they are about', () => {
   assert.match(by.price.text, /74\.9.*89\.9.*GOOGLE/) // prices first: a long name is what gets cut
   assert.equal(by.large.txId, 'o1')
   assert.equal(by.duplicate.txId, txs.find((t) => t.description === 'קפה')!.id)
+})
+
+test('built-in merchant names: common chains, and names that contain a word of another category', () => {
+  const cat = (desc: string) => rowsToTxs([H, row('01/12/2026', -50, desc)], new Map())[0].category
+  assert.equal(cat('AM:PM תל אביב'), 'סופר ומכולת')
+  assert.equal(cat('ארומה אספרסו בר'), 'אוכל בחוץ')
+  assert.equal(cat('רמי לוי שיווק השקמה'), 'סופר ומכולת')
+  assert.equal(cat('רמי לוי תקשורת'), 'מנויים')
+  assert.equal(cat('סופרגז חברה להפצת גז'), 'דיור וחשבונות')
+  assert.equal(cat('סופר-פארם סניף 12'), 'בריאות')
+  assert.equal(cat('UBER EATS'), 'אוכל בחוץ')
+  assert.equal(cat('UBER *EATS'), 'אוכל בחוץ')
+  assert.equal(cat('YANGO DELI'), 'סופר ומכולת')
+  assert.equal(cat('פיצוחניה'), OTHER)
+  assert.equal(cat('AMPM דיזנגוף'), 'סופר ומכולת')
+  assert.equal(cat('UBER TRIP'), 'רכב ותחבורה')
 })
