@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'preact/hooks'
-import { addMonths, monthKey, monthlyFlow, monthlyTotals, type Tx } from '../lib/model.ts'
+import { addMonths, changeLabel, monthKey, monthlyFlow, monthlyTotals, upTo, type Tx } from '../lib/model.ts'
 import type { Ctx } from '../App.tsx'
-import { Card, Money, monthName, todayIso } from '../ui.tsx'
+import { Card, Icon, Money, Total, monthName, scrollToSection, todayIso } from '../ui.tsx'
 
-export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
-  const current = monthKey(todayIso())
+export function Months({ txs: all, ctx }: { txs: Tx[]; ctx: Ctx }) {
+  const today = todayIso()
+  const current = monthKey(today)
+  const txs = useMemo(() => upTo(all, today), [all, today])
   const months = useMemo(() => monthlyTotals(txs, current, 6), [txs, current])
   const [sel, setSel] = useState(current)
   const [hover, setHover] = useState<string | null>(null)
@@ -36,7 +38,7 @@ export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
   const ticks = niceTicks(max)
 
   return (
-    <div class="stack">
+    <div class="stack months">
       <Card
         title={focus ? `${focus} בחצי השנה האחרונה` : 'הוצאות בחצי השנה האחרונה'}
         action={
@@ -56,15 +58,15 @@ export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
           {months.map((m, i) => {
             const x = PW - (i + 0.5) * slot
             const v = value(m)
-            const h = Math.max(scale(v), v > 0 ? 2 : 0)
+            const h = Math.max(scale(v), v > 0 ? 2 : 0) // refunds bigger than spending: no bar, only the label
             const y = H - padBottom - h
             const isSel = m.month === selected.month
             return (
               <g class="bar-g" onClick={() => setSel(m.month)} onMouseEnter={() => setHover(m.month)} onMouseLeave={() => setHover(null)}>
                 <rect class="hit" x={x - slot / 2} y={0} width={slot} height={H} />
                 <path class={`bar-mark ${isSel ? 'sel' : ''}`} d={roundedTop(x - barW / 2, y, barW, h, 4)} />
-                {(isSel || hover === m.month) && (
-                  <text class="bar-label" x={x} y={y - 8} text-anchor="middle">₪{Math.round(v).toLocaleString('he-IL')}</text>
+                {(isSel || hover === m.month) && Math.round(v) !== 0 && (
+                  <text class="bar-label" x={x} y={y - 8} text-anchor="middle">{v < 0 && '-'}₪{Math.round(Math.abs(v)).toLocaleString('he-IL')}</text>
                 )}
                 <text class={`axis-label ${isSel ? 'sel' : ''}`} x={x} y={H - 8} text-anchor="middle">{monthName(m.month)}</text>
               </g>
@@ -75,33 +77,34 @@ export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
         <p class="muted small">לחץ על חודש כדי לראות פירוק לפי קטגוריה. החודש הנוכחי עדיין לא נגמר.</p>
       </Card>
 
-      <Card title={`פירוק ${monthName(selected.month, true)}`} action={<strong><Money value={selected.total} /></strong>}>
+      <Card title={`פירוק ${monthName(selected.month, true)}`} action={<strong><Total value={selected.total} /></strong>}>
         {selected.categories.length === 0 && <p class="muted">אין הוצאות בחודש הזה.</p>}
-        <table class="cmp">
+        {selected.categories.length > 0 && <table class="cmp">
           <thead>
             <tr><th>קטגוריה</th><th>החודש</th><th>ממוצע 3 קודמים</th></tr>
           </thead>
           <tbody>
             {selected.categories.map((c) => {
               const avg = prev3.get(c.category) ?? 0
-              const diff = avg > 0 ? (c.total - avg) / avg : null
+              const label = prev3.size > 0 ? changeLabel(c.total, avg) : null // no badges without earlier months
+              const change = label && !label.up && selected.month === current ? null : label // "less" means nothing before the month ends
               return (
                 <tr class="clickable" onClick={() => ctx.go('tx', c.category, selected.month)}>
-                  <td>{c.category}</td>
+                  <td><span class="cmp-name">{c.category}</span></td>
                   <td><Money value={Math.round(c.total)} /></td>
                   <td>
                     <Money value={Math.round(avg)} />
-                    {diff !== null && Math.abs(diff) >= 0.15 && (
-                      <span class={`badge ${diff > 0 ? 'up' : 'down'}`}><bdi dir="ltr">{diff > 0 ? '+' : '-'}{Math.round(Math.abs(diff) * 100)}%</bdi></span>
+                    {change && (
+                      <><wbr /><span class={`badge ${change.up ? 'up' : 'down'}`}><bdi dir={change.ltr ? 'ltr' : 'rtl'}>{change.text}</bdi></span></>
                     )}
                   </td>
                 </tr>
               )
             })}
           </tbody>
-        </table>
+        </table>}
       </Card>
-      <FlowCard flow={flow} current={current} />
+      <FlowCard flow={flow} current={current} ctx={ctx} />
     </div>
   )
 }
@@ -119,12 +122,12 @@ function niceTicks(max: number): number[] {
   return out
 }
 
-function FlowCard({ flow, current }: { flow: ReturnType<typeof monthlyFlow>; current: string }) {
+function FlowCard({ flow, current, ctx }: { flow: ReturnType<typeof monthlyFlow>; current: string; ctx: Ctx }) {
   if (flow.length === 0) {
     return (
       <Card title="הכנסות מול הוצאות">
         <p class="muted">כדי לראות כמה נכנס וכמה יצא בכל חודש, צריך את תנועות הבנק. מורידים קובץ Excel מאתר אוצר החייל ומעלים אותו בהגדרות.</p>
-        <a class="btn ghost" href="#/settings">להעלאת קובץ בנק</a>
+        <button class="btn upload-link" onClick={() => { ctx.go('settings'); scrollToSection('bank-upload') }}><Icon name="upload" size={18} /> להעלאת קובץ בנק</button>
       </Card>
     )
   }
@@ -149,9 +152,9 @@ function FlowCard({ flow, current }: { flow: ReturnType<typeof monthlyFlow>; cur
                 <span class={f.net >= 0 ? 'pos' : 'neg'}><Money value={Math.round(f.net)} signed /></span>
               )}
             </div>
-            <div class="flow-bar"><span class="in" style={{ inlineSize: `${(f.income / top) * 100}%` }} /></div>
-            <div class="flow-bar"><span class="out" style={{ inlineSize: `${(f.expenses / top) * 100}%` }} /></div>
-            <p class="muted small"><i class="dot in-dot" /> נכנס <Money value={Math.round(f.income)} /> · <i class="dot out-dot" /> יצא <Money value={Math.round(f.expenses)} /></p>
+            <div class="flow-bar"><span class="in" style={{ inlineSize: `${Math.max(0, f.income / top) * 100}%` }} /></div>
+            <div class="flow-bar"><span class="out" style={{ inlineSize: `${Math.max(0, f.expenses / top) * 100}%` }} /></div>
+            <p class="muted small"><i class="dot in-dot" /> נכנס <Money value={Math.round(f.income)} /> · <i class="dot out-dot" /> יצא <Total value={Math.round(f.expenses)} /></p>
           </li>
         ))}
       </ul>

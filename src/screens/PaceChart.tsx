@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { Money } from '../ui.tsx'
+import { Total } from '../ui.tsx'
 
 /**
  * Running total this month vs last month, by day. Time flows right to left (RTL),
@@ -10,7 +10,7 @@ export function PaceChart({ now, prev, days, budget }: { now: number[]; prev: nu
   const W = 360, H = 150, top = 14, bottom = 22, side = 6
   const max = Math.max(...now, ...prev, budget ?? 0, 1) * 1.08
   const x = (i: number) => W - side - (i / Math.max(days - 1, 1)) * (W - side * 2)
-  const y = (v: number) => H - bottom - (v / max) * (H - top - bottom)
+  const y = (v: number) => H - bottom - (Math.max(v, 0) / max) * (H - top - bottom)
   const path = (vals: number[]) => vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('')
   const area = now.length ? `${path(now)}L${x(now.length - 1).toFixed(1)},${H - bottom}L${x(0).toFixed(1)},${H - bottom}Z` : ''
   const lastI = now.length - 1
@@ -60,8 +60,8 @@ export function PaceChart({ now, prev, days, budget }: { now: number[]; prev: nu
       {h >= 0 && (
         <p class="pace-readout">
           <b>{h + 1} בחודש:</b>{' '}
-          {h < now.length ? <>החודש <Money value={Math.round(now[h])} /></> : 'עוד לא הגיע'}
-          {h < prev.length && <> · שעבר <Money value={Math.round(prev[h])} /></>}
+          {h < now.length ? <>החודש <Total value={Math.round(now[h])} /></> : 'עוד לא הגיע'}
+          {h < prev.length && <> · שעבר <Total value={Math.round(prev[h])} /></>}
         </p>
       )}
     </div>
