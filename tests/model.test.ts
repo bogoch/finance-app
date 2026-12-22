@@ -1,8 +1,10 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey } from '../src/lib/model.ts'
+import { explainChange, normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
+
+import { findRecurring } from '../src/lib/recurring.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
 const row = (date: string, amount: number, desc: string, cat = '', hash = `${date}${desc}${amount}`) => [date, amount, desc, '', cat, '1111', hash, '', '2026-01-01', 'moneyman', '', 'ILS']
@@ -300,4 +302,69 @@ test('large alert: a usual big basket every week or two is regular', () => {
   const txs = parse(row('28/02/2026', -540, 'רמי לוי'), row('07/03/2026', -520, 'רמי לוי'), row('19/03/2026', -515, 'רמי לוי'))
   const large = findAlerts(txs, '2026-03-20', 500).filter((a) => a.kind === 'large').map((a) => a.date)
   assert.deepEqual(large, ['2026-02-28'])
+})
+
+const why = (rows: unknown[][], today = '2026-04-20') => {
+  const txs = rowsToTxs([H, ...rows], new Map())
+  return explainChange(txs, today, new Set(findRecurring(txs, today).filter((r) => r.active).map((r) => r.merchant)))
+}
+const brief = (rows: unknown[][], today?: string) => why(rows, today).map((d) => [d.name, d.diff, d.kind])
+
+test('explainChange: biggest drivers in the direction of the change, at most 3, none under 15%', () => {
+  const rows = [
+    row('02/03/2026', -500, 'מכולת'), row('03/03/2026', -300, 'קפה'), row('25/03/2026', -200, 'נעליים'),
+    row('02/04/2026', -950, 'מכולת'), row('03/04/2026', -100, 'קפה'), // קפה went down: not a driver
+    row('04/04/2026', -1000, 'איקאה'), row('05/04/2026', -400, 'נעליים'), row('06/04/2026', -350, 'ספרים'), row('07/04/2026', -100, 'גלידה'),
+    row('28/04/2026', -9999, 'עתידי'),
+  ]
+  assert.deepEqual(brief(rows), [['איקאה', 1000, 'new'], ['מכולת', 450, 'more'], ['נעליים', 400, 'later']])
+})
+
+test('explainChange: small gaps, and no last month, explain nothing', () => {
+  assert.deepEqual(why([row('02/03/2026', -100, 'a'), row('02/04/2026', -199, 'a')]), []) // under ₪100
+  assert.deepEqual(why([row('02/03/2026', -2000, 'a'), row('02/04/2026', -2190, 'a')]), []) // under 10%
+  assert.deepEqual(why([row('02/04/2026', -900, 'a')]), [])
+  assert.deepEqual(why([]), [])
+  assert.equal(why([row('02/03/2026', -1000, 'a'), row('02/04/2026', -1100, 'a')]).length, 1) // exactly both
+})
+
+test('explainChange nets refunds and ignores non-spending', () => {
+  const rows = [
+    row('02/03/2026', -1000, 'סופר'), row('02/04/2026', -400, 'סופר'),
+    row('03/04/2026', -800, 'איקאה'), row('05/04/2026', 800, 'איקאה', '', 'r1'),
+    row('06/04/2026', 200, 'זארה', '', 'r2'),
+  ]
+  assert.deepEqual(brief(rows), [['סופר', -600, 'less'], ['זארה', -200, 'refund']])
+})
+
+test('explainChange: a monthly charge that has not come yet is pending, a stopped one is gone', () => {
+  const base = [row('01/04/2026', -100, 'קפה'), row('01/03/2026', -100, 'קפה')]
+  const gym = [row('18/01/2026', -400, 'מכון'), row('18/02/2026', -400, 'מכון'), row('18/03/2026', -400, 'מכון')]
+  assert.deepEqual(brief([...base, ...gym]), [['מכון', -400, 'pending']])
+  const old = [row('02/01/2026', -400, 'מכון'), row('02/02/2026', -400, 'מכון'), row('02/03/2026', -400, 'מכון')]
+  assert.deepEqual(brief([...base, ...old]), [['מכון', -400, 'gone']])
+  assert.deepEqual(brief([...base, row('10/03/2026', -400, 'חד פעמי')]), [['חד פעמי', -400, 'gone']])
+})
+
+test('explainChange: installments not charged yet are pending, a finished plan is gone', () => {
+  const base = [row('01/04/2026', -100, 'קפה'), row('01/03/2026', -100, 'קפה')]
+  assert.equal(why([...base, rowM('15/03/2026', -400, 'ספה', 'תשלום 3 מתוך 10', 'i3')])[0].kind, 'pending')
+  assert.equal(why([...base, rowM('02/03/2026', -400, 'ספה', 'תשלום 3 מתוך 10', 'i3'), rowM('25/04/2026', -400, 'ספה', 'תשלום 4 מתוך 10', 'i4')])[0].kind, 'pending')
+  assert.equal(why([...base, rowM('15/03/2026', -400, 'ספה', 'תשלום 10 מתוך 10', 'i9')])[0].kind, 'gone')
+})
+
+test('explainChange: a bank charge is not a saving while the bank file does not reach that day', () => {
+  const bank = (date: string, amount: number, desc: string) => { const r = row(date, amount, desc); r[9] = 'bank-upload'; return r }
+  const base = [row('01/04/2026', -100, 'קפה'), row('01/03/2026', -100, 'קפה'), bank('10/03/2026', -3000, 'שכר דירה')]
+  assert.deepEqual(brief(base), [['שכר דירה', -3000, 'nodata']])
+  assert.equal(why([...base, bank('05/04/2026', -10, 'עמלה')])[0].kind, 'nodata')
+  assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')])[0].kind, 'gone')
+})
+
+test('explainChange: a bank charge is not called new when last month has no bank file', () => {
+  const bank = (date: string, amount: number, desc: string) => { const r = row(date, amount, desc); r[9] = 'bank-upload'; return r }
+  const base = [row('01/04/2026', -100, 'קפה'), row('01/03/2026', -100, 'קפה'), bank('10/04/2026', -3000, 'שכר דירה')]
+  assert.deepEqual(brief(base), [['שכר דירה', 3000, 'nodata']])
+  assert.equal(why([...base, bank('25/03/2026', -10, 'עמלה')])[0].kind, 'new')
+  assert.equal(why([...base, row('11/04/2026', -9000, 'איקאה')])[0].kind, 'new') // cards are not affected
 })

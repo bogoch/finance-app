@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { NON_SPENDING, displayName, monthKey, spend, upTo, INCOME, ruleKey, type Tx } from '../lib/model.ts'
+import { NON_SPENDING, displayName, merchantKey, monthKey, spend, upTo, INCOME, ruleKey, type Tx } from '../lib/model.ts'
 import { saveRule } from '../lib/store.ts'
 import { Icon, Money, Sheet, Total, catColor, dayLabel, monthName, todayIso } from '../ui.tsx'
 
@@ -25,9 +25,23 @@ export function TxRow({ tx, cats, onClick }: { tx: Tx; cats: string[]; onClick?:
   )
 }
 
-export function Transactions({ ctx, txs, initialCategory, initialMonth = '' }: { ctx: Ctx; txs: Tx[]; initialCategory: string; initialMonth?: string }) {
+const MERCHANT = 'merchant:'
+/** Query for ctx.go('tx', ...) that opens exactly one merchant (a merchantKey) over all months, instead of a category. */
+export const merchantQuery = (key: string) => MERCHANT + key
+
+export function Transactions({ ctx, txs, initialCategory: query, initialMonth = '' }: { ctx: Ctx; txs: Tx[]; initialCategory: string; initialMonth?: string }) {
   const today = todayIso()
-  const [q, setQ] = useState('')
+  // Shown by name in the search box; editing the box turns it into a normal text search.
+  const [merchant, setMerchant] = useState(query.startsWith(MERCHANT) ? query.slice(MERCHANT.length) : '')
+  const initialCategory = merchant ? '' : query
+  const [q, setQuery] = useState(() => {
+    const t = merchant && txs.find((t) => merchantKey(t) === merchant)
+    return t ? displayName(t.description) : merchant
+  })
+  const setQ = (text: string) => {
+    setMerchant('')
+    setQuery(text)
+  }
   const [month, setMonth] = useState(initialMonth || (initialCategory ? monthKey(today) : ''))
   const [cat, setCat] = useState(initialCategory)
   const [account, setAccount] = useState('')
@@ -44,14 +58,14 @@ export function Transactions({ ctx, txs, initialCategory, initialMonth = '' }: {
         (!month || monthKey(t.date) === month) &&
         (!cat || t.category === cat) &&
         (!account || t.account === account) &&
-        (!s ||
+        (merchant ? merchantKey(t) === merchant : !s ||
           t.description.toLowerCase().includes(s) ||
           t.merchant.includes(s) ||
           t.memo.toLowerCase().includes(s) ||
           t.category.includes(s) ||
           String(Math.abs(t.amount)).startsWith(s)),
     )
-  }, [txs, q, month, cat, account])
+  }, [txs, q, merchant, month, cat, account])
 
   const groups = useMemo(() => {
     const g: [string, Tx[]][] = []

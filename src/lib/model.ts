@@ -235,7 +235,72 @@ export function monthToDate(txs: Tx[], today: string) {
   const now = spend(thisMonth)
   const before = spend(lastSameTime)
   const change = before > 0 ? (now - before) / before : null
-  return { now, before, change, thisMonth }
+  return { now, before, change, thisMonth, lastSameTime }
+}
+
+/** Identifies a merchant's transactions; falls back to the description when the name is only digits or codes. */
+export const merchantKey = (t: Pick<Tx, 'merchant' | 'description'>) => t.merchant || t.description.trim().toLowerCase()
+
+export type Driver = {
+  merchant: string // see merchantKey
+  name: string
+  diff: number // positive = spent more than last month
+  /**
+   * new / gone: only in this month / only in last month. later: last month it was charged after this day.
+   * pending: a monthly charge that hasn't come yet. nodata: from the bank, whose file
+   * is missing for the other month (or doesn't reach that day yet).
+   */
+  kind: 'more' | 'less' | 'new' | 'gone' | 'later' | 'pending' | 'nodata' | 'refund'
+}
+
+/**
+ * Up to 3 merchants behind the month-to-date gap, biggest first; only ones that push the same way.
+ * `fixed`: merchants with an active monthly charge, so one that is merely not charged yet isn't called a saving.
+ */
+export function explainChange(txs: Tx[], today: string, fixed: Set<string> = new Set()): Driver[] {
+  const { now, before, thisMonth, lastSameTime } = monthToDate(txs, today)
+  const gap = now - before
+  if (before <= 0 || now < 0 || Math.abs(gap) < 100 || Math.abs(gap) < before * 0.1) return []
+  const cur = monthKey(today)
+  const prev = addMonths(cur, -1)
+  const bankUntil = txs.reduce((d, t) => (t.source === 'bank' && t.date <= today && t.date > d ? t.date : d), '')
+  const bankLastMonth = txs.some((t) => t.source === 'bank' && monthKey(t.date) === prev)
+  const group = (list: Tx[]) => {
+    const m = new Map<string, Tx[]>()
+    for (const t of list.filter(isSpending)) m.set(merchantKey(t), [...(m.get(merchantKey(t)) ?? []), t])
+    return m
+  }
+  const a = group(thisMonth)
+  const b = group(lastSameTime)
+  // Charges outside the compared days: later last month, or already listed for later this month.
+  const rest = group(txs.filter((t) => t.amount < 0 && ((monthKey(t.date) === prev && !lastSameTime.includes(t)) || (monthKey(t.date) === cur && t.date > today))))
+
+  const kindOf = (merchant: string, diff: number): Driver['kind'] => {
+    const mine = a.get(merchant) ?? []
+    const last = b.get(merchant) ?? []
+    const others = rest.get(merchant) ?? []
+    if (diff > 0) {
+      if (spend(last) < 0) return 'refund'
+      if (last.length) return 'more'
+      if (!bankLastMonth && mine.every((t) => t.source === 'bank')) return 'nodata'
+      return others.some((t) => monthKey(t.date) === prev) ? 'later' : 'new'
+    }
+    if (spend(mine) < 0) return 'refund'
+    if (mine.length) return 'less'
+    if (last.every((t) => t.source === 'bank' && bankUntil < cur + t.date.slice(7))) return 'nodata'
+    const nextPayment = last.some((t) => {
+      const m = t.memo.match(INSTALLMENT)
+      return !!m && Number(m[1]) < Number(m[2]) && daysBetween(t.date, today) <= 40
+    })
+    return fixed.has(merchant) || nextPayment || others.some((t) => monthKey(t.date) === cur) ? 'pending' : 'gone'
+  }
+
+  return [...new Set([...a.keys(), ...b.keys()])]
+    .map((merchant) => ({ merchant, diff: spend(a.get(merchant) ?? []) - spend(b.get(merchant) ?? []) }))
+    .filter((d) => d.diff * gap > 0 && Math.abs(d.diff) >= Math.abs(gap) * 0.15)
+    .sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff))
+    .slice(0, 3)
+    .map((d) => ({ ...d, name: displayName((a.get(d.merchant) ?? b.get(d.merchant)!)[0].description), kind: kindOf(d.merchant, d.diff) }))
 }
 
 /** Running total of spending per day of the month: index 0 = day 1. */
