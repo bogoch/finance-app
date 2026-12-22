@@ -1,7 +1,7 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { explainChange, normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey, quietAccounts, quietLines, companyOf } from '../src/lib/model.ts'
+import { explainChange, normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey, quietAccounts, quietLines, companyOf, bankFreshness, type Tx } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
 import { expectedCharges, findRecurring } from '../src/lib/recurring.ts'
@@ -481,6 +481,16 @@ test('quietLines: a company whose cards are all quiet gets one line, others one 
     { name: '4444', whole: false, days: 35 },
     { name: '5555', whole: false, days: 36 },
   ])
+})
+
+test('bankFreshness: newest bank date, count, and stale only past 35 days', () => {
+  const tx = (date: string, source: 'bank' | 'card' = 'bank') => ({ date, source }) as Tx
+  assert.equal(bankFreshness([], '2026-12-22'), null)
+  assert.equal(bankFreshness([tx('2026-12-20', 'card')], '2026-12-22'), null)
+  assert.deepEqual(bankFreshness([tx('2026-10-01'), tx('2026-11-17'), tx('2026-12-21', 'card')], '2026-12-22'), { last: '2026-11-17', count: 2, stale: false })
+  assert.equal(bankFreshness([tx('2026-11-16')], '2026-12-22')!.stale, true)
+  // A future-dated row does not make the file look fresh.
+  assert.deepEqual(bankFreshness([tx('2026-11-01'), tx('2027-01-01')], '2026-12-22'), { last: '2026-11-01', count: 1, stale: true })
 })
 
 test('alerts point at the transaction they are about', () => {

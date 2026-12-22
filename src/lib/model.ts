@@ -666,3 +666,18 @@ export function fmt(n: number): string {
   const whole = Math.abs(n) >= 1000 || Number.isInteger(n)
   return n.toLocaleString('he-IL', { maximumFractionDigits: whole ? 0 : 2, minimumFractionDigits: whole ? 0 : 2 })
 }
+
+export const BANK_STALE_DAYS = 35
+
+/** How far the uploaded bank data reaches. null when no bank file was ever uploaded. */
+export function bankFreshness(txs: Tx[], today: string): { last: string; count: number; stale: boolean } | null {
+  let last = ''
+  let count = 0
+  for (const t of txs) {
+    if (t.source !== 'bank' || t.date > today) continue
+    count++
+    if (t.date > last) last = t.date
+  }
+  if (!count) return null
+  return { last, count, stale: (Date.parse(today) - Date.parse(last)) / 86400000 > BANK_STALE_DAYS }
+}

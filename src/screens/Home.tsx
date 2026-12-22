@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, explainChange, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Driver, type Tx, quietAccounts, quietLines } from '../lib/model.ts'
+import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, explainChange, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Driver, type Tx, quietAccounts, quietLines, bankFreshness } from '../lib/model.ts'
 import { expectedCharges, findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
-import { Card, Icon, Money, Total, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
+import { Card, Icon, Money, Total, catColor, monthName, shortDate, since, todayIso, scrollToSection } from '../ui.tsx'
 import { TxRow, TxSheet, merchantQuery } from './Transactions.tsx'
 import { UpdateNow } from './UpdateNow.tsx'
 
@@ -47,10 +47,11 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const moreAlerts = alerts.length - 2
   const updated = since(lastRun)
   const quiet = updated.stale ? [] : quietLines(quietAccounts(txs, today, lastRun))
-  const showAccounts = (e: Event) => {
+  const bank = bankFreshness(txs, today)
+  const showInSettings = (id: string) => (e: Event) => {
     e.preventDefault()
     ctx.go('settings')
-    setTimeout(() => document.getElementById('accounts')?.scrollIntoView({ behavior: 'smooth' }), 100)
+    scrollToSection(id)
   }
   const max = Math.max(...cats.map((c) => c.total), 1)
   const budget = settings.budget
@@ -212,13 +213,18 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       </p>
       {quiet.length > 0 && (
         <p class="quiet-note">
-          <a href="#/settings" onClick={showAccounts}>
+          <a href="#/settings" onClick={showInSettings('accounts')}>
             {quiet.map((q) => (
               <span key={q.name}>
                 {q.whole ? 'כל כרטיסי' : 'כרטיס'} <bdi>{q.name}</bdi>: אין עסקאות כבר {q.days} יום. אולי הסריקה {q.whole ? 'שלהם' : 'שלו'} נתקעה.
               </span>
             ))}
           </a>
+        </p>
+      )}
+      {bank?.stale && (
+        <p class="quiet-note bank-note">
+          <a href="#/settings" onClick={showInSettings('bank-upload')}>קובץ הבנק האחרון עד {shortDate(bank.last)}. להעלות חדש</a>
         </p>
       )}
       <UpdateNow ctx={ctx} />
