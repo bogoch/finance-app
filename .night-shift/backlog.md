@@ -13,7 +13,7 @@ value 1-5 · effort S/M/L · risk
 | 08 | Alerts: two at a time, tap opens the transaction | design | 3 | S | low | done |
 | 09 | "Why more / less" under the monthly delta | feature | 5 | S | low | done |
 | 10 | Guided triage of everything in "other" | feature | 4 | M | low | building |
-| 11 | Bank file: reminder when old, shortcut from income card, settings order | design | 4 | S | low | building |
+| 11 | Bank file: reminder when old, shortcut from income card, settings order | design | 4 | S | low | done |
 | 12 | Renaming a category keeps its transactions | bug | 3 | M | med | done |
 | 13 | Budget per category | feature | 4 | M | low | building |
 | 14 | "New since you last opened" card | feature | 4 | S | low | building |
