@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'preact/hooks'
+import { useMemo, useRef, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
 import { NON_SPENDING, displayName, merchantKey, monthKey, spend, upTo, INCOME, ruleKey, type Tx } from '../lib/model.ts'
-import { saveRule } from '../lib/store.ts'
+import { saveRule, cached, deleteRule, enqueue } from '../lib/store.ts'
 import { Icon, Money, Sheet, Total, catColor, dayLabel, monthName, todayIso } from '../ui.tsx'
 
 export function TxRow({ tx, cats, onClick }: { tx: Tx; cats: string[]; onClick?: () => void }) {
@@ -131,62 +131,101 @@ function DayTotal({ items }: { items: Tx[] }) {
   return <span class="day-total"><Total value={Math.round(out)} /></span>
 }
 
-/** Transaction details + merchant history + category picker. Shared by the list and the home screen. */
+/** Transaction details + category picker + merchant history. Shared by the list and the home screen. */
 export function TxSheet({ tx, txs, ctx, onClose, onShowAll }: { tx: Tx | null; txs: Tx[]; ctx: Ctx; onClose: () => void; onShowAll?: (name: string) => void }) {
+  const [saving, setSaving] = useState<{ key: string; category: string } | null>(null)
+  const openId = useRef<string | null>(null)
+  openId.current = tx?.id ?? null
+
+  const choose = async (tx: Tx, category: string) => {
+    if (saving) return
+    const key = ruleKey(tx)
+    setSaving({ key, category })
+    ctx.toast(null) // an undo of an earlier choice must not run on top of this one
+    await ctx.run(async () => {
+      // Read in the queue, after any write that is still on its way (such as an undo).
+      const before = await enqueue(async () => (cached() ?? ctx.data).rules.filter(([k]) => k === key).pop()?.[1])
+      ctx.setData(await saveRule(ctx.sheetId, ctx.data, key, category))
+      if (openId.current === tx.id) onClose()
+      ctx.toast({
+        text: `סווג כ${category}`,
+        undo: async () => ctx.setData(await (before === undefined ? deleteRule(ctx.sheetId, ctx.data, key) : saveRule(ctx.sheetId, ctx.data, key, before))),
+      })
+    })
+    setSaving(null)
+  }
+
+  return (
+    <Sheet open={!!tx} onClose={onClose} title={tx ? displayName(tx.description) : ''}>
+      {tx && <TxDetails tx={tx} txs={txs} cats={ctx.data.settings.categories} saving={saving} onChoose={(c) => choose(tx, c)} onShowAll={onShowAll} />}
+    </Sheet>
+  )
+}
+
+function TxDetails({ tx, txs, cats, saving, onChoose, onShowAll }: {
+  tx: Tx
+  txs: Tx[]
+  cats: string[]
+  saving: { key: string; category: string } | null
+  onChoose: (category: string) => void
+  onShowAll?: (name: string) => void
+}) {
   const today = todayIso()
-  const cats = ctx.data.settings.categories
-  const same = useMemo(() => (tx ? txs.filter((t) => t.merchant === tx.merchant) : []), [tx, txs])
-  if (!tx) return null
+  const same = useMemo(() => txs.filter((t) => t.merchant === tx.merchant), [tx, txs])
   const name = displayName(tx.description)
   const spent = same.filter((t) => t.amount < 0).reduce((s, t) => s - t.amount, 0)
   const thisMonth = upTo(same, today).filter((t) => monthKey(t.date) === monthKey(today) && t.amount < 0).reduce((s, t) => s - t.amount, 0)
+  const options = [...cats, ...NON_SPENDING].filter((c) => tx.amount > 0 || c !== INCOME)
+  const ordered = [...options.filter((c) => c === tx.category), ...options.filter((c) => c !== tx.category)]
+  const pending = saving?.key === ruleKey(tx) ? saving.category : null
   return (
-    <Sheet open onClose={onClose} title={tx.description}>
-      <div class="stack">
-        <p class="sheet-amount"><Money value={tx.amount} signed={tx.amount > 0} /></p>
-        <dl class="details">
-          <dt>תאריך</dt><dd>{dayLabel(tx.date, today)}</dd>
-          <dt>חשבון</dt><dd>{tx.account === 'בנק' ? 'בנק' : `כרטיס ${tx.account}`}</dd>
-          {tx.memo && <><dt>הערה</dt><dd>{tx.memo}</dd></>}
-          {tx.cardCategory && <><dt>קטגוריה של חברת האשראי</dt><dd>{tx.cardCategory}</dd></>}
-        </dl>
+    <div class="stack">
+      <p class="sheet-amount"><Money value={tx.amount} signed={tx.amount > 0} /></p>
 
-        {same.length > 1 && (
-          <div class="merchant-box">
-            <h3>ב-<bdi>{name}</bdi></h3>
-            <div class="stats">
-              <span><b>{same.length}</b> עסקאות</span>
-              <span><b><Money value={Math.round(spent)} /></b> בסך הכל</span>
-              <span><b><Money value={Math.round(spent / same.length)} /></b> בממוצע</span>
-              {thisMonth > 0 && <span><b><Money value={Math.round(thisMonth)} /></b> החודש</span>}
-            </div>
-            <ul class="hist">
-              {same.slice(0, 5).map((t) => (
-                <li class={t.id === tx.id ? 'current' : ''}><span>{dayLabel(t.date, today)}</span><Money value={t.amount} signed={t.amount > 0} /></li>
-              ))}
-            </ul>
-            {onShowAll && same.length > 5 && <button class="btn link" onClick={() => onShowAll(name)}>כל {same.length} העסקאות</button>}
-          </div>
-        )}
-
-        <h3>קטגוריה</h3>
+      <div class="picker">
+        <h3>קטגוריה <span class="muted small" role="status">{saving && 'שומר...'}</span></h3>
         <p class="muted small">הבחירה תחול על כל {tx.amount > 0 ? 'הזיכויים וההכנסות' : 'החיובים'} של <b><bdi>{name}</bdi></b>, גם בעתיד.</p>
         <div class="chips">
-          {[...cats, ...NON_SPENDING].filter((c) => tx.amount > 0 || c !== INCOME).map((c) => (
+          {ordered.map((c) => (
             <button
-              class={`chip ${tx.category === c ? 'selected' : ''}`}
-              onClick={() =>
-                ctx.run(async () => {
-                  ctx.setData(await saveRule(ctx.sheetId, ctx.data, ruleKey(tx), c))
-                  onClose()
-                })
-              }
+              class={`chip ${tx.category === c ? 'selected' : ''} ${pending === c ? 'pending' : ''}`}
+              aria-pressed={tx.category === c}
+              aria-busy={pending === c}
+              // The tapped chip is not disabled, so it keeps the keyboard focus.
+              disabled={!!saving && pending !== c}
+              onClick={() => onChoose(c)}
             >
               {c}
             </button>
           ))}
         </div>
       </div>
-    </Sheet>
+
+      <dl class="details">
+        <dt>תאריך</dt><dd>{dayLabel(tx.date, today)}</dd>
+        <dt>חשבון</dt><dd>{tx.account === 'בנק' ? 'בנק' : `כרטיס ${tx.account}`}</dd>
+        {tx.description.trim() !== name && <><dt>שם מקורי</dt><dd><bdi>{tx.description}</bdi></dd></>}
+        {tx.memo && <><dt>הערה</dt><dd>{tx.memo}</dd></>}
+        {tx.cardCategory && <><dt>קטגוריה של חברת האשראי</dt><dd>{tx.cardCategory}</dd></>}
+      </dl>
+
+      {same.length > 1 && (
+        <div class="merchant-box">
+          <h3>ב-<bdi>{name}</bdi></h3>
+          <div class="stats">
+            <span><b>{same.length}</b> עסקאות</span>
+            <span><b><Money value={Math.round(spent)} /></b> בסך הכל</span>
+            <span><b><Money value={Math.round(spent / same.length)} /></b> בממוצע</span>
+            {thisMonth > 0 && <span><b><Money value={Math.round(thisMonth)} /></b> החודש</span>}
+          </div>
+          <ul class="hist">
+            {same.slice(0, 5).map((t) => (
+              <li class={t.id === tx.id ? 'current' : ''}><span>{dayLabel(t.date, today)}</span><Money value={t.amount} signed={t.amount > 0} /></li>
+            ))}
+          </ul>
+          {onShowAll && same.length > 5 && <button class="btn link" onClick={() => onShowAll(name)}>כל {same.length} העסקאות</button>}
+        </div>
+      )}
+    </div>
   )
 }

@@ -187,18 +187,27 @@ button.tx-row:active { background: var(--surface-2); }
 
 /* Sheet */
 .sheet-backdrop { position: fixed; inset: 0; z-index: 20; background: rgb(0 0 0 / 40%); display: flex; align-items: flex-end; justify-content: center; }
-.sheet { inline-size: 100%; max-inline-size: 560px; max-block-size: 88dvh; overflow: auto; background: var(--surface); border-radius: 22px 22px 0 0; padding: 8px 16px calc(20px + env(safe-area-inset-bottom)); animation: up 0.2s ease-out; }
-@media (min-width: 760px) { .sheet-backdrop { align-items: center; } .sheet { border-radius: 22px; } }
-@keyframes up { from { transform: translateY(30px); opacity: 0; } }
-.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 6px; }
-.sheet-head h2 { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet { inline-size: 100%; max-inline-size: 560px; max-block-size: 88dvh; overflow: auto; overscroll-behavior: contain; background: var(--surface); border-radius: 22px 22px 0 0; padding: 0 16px calc(20px + env(safe-area-inset-bottom)); animation: up 0.2s ease-out; }
+.sheet:focus { outline: none; }
+body.sheet-open { overflow: hidden; }
+.sheet-backdrop.closing { background: none; }
+.closing .sheet { animation: down 0.18s ease-in forwards; }
+@media (min-width: 760px) { .sheet-backdrop { align-items: center; } .sheet { border-radius: 22px; --away: calc(50dvh + 50%); } }
+@keyframes up { from { transform: translateY(var(--away, 100%)); } }
+@keyframes down { to { transform: translateY(var(--away, 100%)); } }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 14px 6px; position: sticky; inset-block-start: 0; z-index: 1; background: var(--surface); }
+.sheet-head h2 { font-size: 1.05rem; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.sheet-head .icon-btn { flex: none; }
 .sheet-amount { font-size: 2rem; font-weight: 750; }
 .details { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
 .details dt { color: var(--text-2); }
-.details dd { margin: 0; }
+.details dd { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; }
+.picker { display: flex; flex-direction: column; gap: 8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { min-block-size: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+.chip { min-block-size: 44px; max-inline-size: 100%; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
 .chip.selected { background: var(--brand); color: var(--brand-ink); border-color: transparent; font-weight: 600; }
+.chip:disabled { opacity: 0.5; cursor: default; }
+.chip.pending { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
 
 /* Months */
 .chart { inline-size: 100%; block-size: auto; max-block-size: 300px; display: block; overflow: visible; }
@@ -228,6 +237,14 @@ button.tx-row:active { background: var(--surface-2); }
 .rename-form p { margin: 0; }
 .rename-actions { display: flex; gap: 8px; }
 .toast { position: fixed; inset-block-start: 70px; inset-inline: 16px; margin-inline: auto; max-inline-size: 420px; z-index: 30; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 12px; text-align: center; }
+.error-toast, .low-toast { display: flex; align-items: center; gap: 10px; padding-block: 4px; min-block-size: 52px; text-align: start; }
+.error-toast { inset-block-start: calc(env(safe-area-inset-top) + 8px); padding-inline-end: 4px; }
+.low-toast { inset-block: auto calc(env(safe-area-inset-bottom) + 76px); }
+.toast > span { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.toast .icon { flex: none; }
+.toast button { flex: none; min-block-size: 44px; color: inherit; }
+.low-toast button { min-inline-size: 44px; padding: 0 8px; border: 0; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (min-width: 760px) { .low-toast { inset-block-end: 96px; } }
 @media (max-width: 759px) { .form-inline { flex-direction: column; align-items: stretch; } }
 
 /* Recurring */
