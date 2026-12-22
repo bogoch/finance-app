@@ -10,7 +10,7 @@ const track = () => {
   const v = readVisit()
   if (v) saveVisit(visible() ? resume(v, Date.now()) : { ...v, active: Date.now() })
 }
-track()
+if (visible()) track()
 document.addEventListener('visibilitychange', track)
 
 const FIRST = 10
