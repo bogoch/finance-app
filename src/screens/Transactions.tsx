@@ -1,8 +1,10 @@
-import { useMemo, useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { NON_SPENDING, count, displayName, merchantKey, monthKey, spend, upTo, INCOME, ruleKey, type Tx } from '../lib/model.ts'
-import { saveRule, cached, deleteRule, enqueue } from '../lib/store.ts'
+import { NON_SPENDING, count, displayName, merchantKey, monthKey, spend, upTo, ruleKey, type Tx, OTHER, pickable } from '../lib/model.ts'
+import { cached, enqueue, saveRules, ruleOf } from '../lib/store.ts'
 import { Icon, Money, Name, Sheet, Total, catColor, dayLabel, monthName, todayIso } from '../ui.tsx'
+import { triageItems, type TriageItem } from '../lib/triage.ts'
+import { TriageRun, isOnTheWay, triageLabel } from './Triage.tsx'
 
 export function TxRow({ tx, cats, onClick }: { tx: Tx; cats: string[]; onClick?: () => void }) {
   const inst = tx.memo.match(/תשלום\s*(\d+)\s*מתוך\s*(\d+)/)
@@ -33,7 +35,7 @@ export function Transactions({ ctx, txs, initialCategory: query, initialMonth = 
   const today = todayIso()
   // Shown by name in the search box; editing the box turns it into a normal text search.
   const [merchant, setMerchant] = useState(query.startsWith(MERCHANT) ? query.slice(MERCHANT.length) : '')
-  const initialCategory = merchant ? '' : query
+  const initialCategory = query.startsWith(MERCHANT) ? '' : query
   const [q, setQuery] = useState(() => {
     const t = merchant && txs.find((t) => merchantKey(t) === merchant)
     return t ? displayName(t.description) : merchant
@@ -47,7 +49,11 @@ export function Transactions({ ctx, txs, initialCategory: query, initialMonth = 
   const [account, setAccount] = useState('')
   const [open, setOpen] = useState<Tx | null>(null)
   const [limit, setLimit] = useState(120)
+  const [run, setRun] = useState<TriageItem[] | null>(null) // the merchants of the open quick run
   const cats = ctx.data.settings.categories
+
+  // Coming from a tap further down another screen: start at the top of the list.
+  useLayoutEffect(() => { if (query) scrollTo(0, 0) }, [])
 
   const months = useMemo(() => [...new Set(txs.map((t) => monthKey(t.date)))].sort().reverse(), [txs])
   const accounts = useMemo(() => [...new Set(txs.map((t) => t.account))].filter(Boolean).sort(), [txs])
@@ -77,6 +83,10 @@ export function Transactions({ ctx, txs, initialCategory: query, initialMonth = 
     return g
   }, [list, limit])
 
+  // Same filters as the list, so the amounts are the ones on screen.
+  const unsorted = useMemo(() => (cat === OTHER ? triageItems(upTo(list, today), ctx.data.rules) : []), [list, cat, today, ctx.data.rules])
+  const waiting = unsorted.filter((x) => !isOnTheWay(x.key))
+
   const total = spend(upTo(list, today))
   const later = spend(list) - total // rows dated after today: listed, but not spent yet
 
@@ -104,6 +114,8 @@ export function Transactions({ ctx, txs, initialCategory: query, initialMonth = 
         <p class="muted small">{count(list.length, 'עסקה אחת', 'עסקאות')} · סך הוצאות <Total value={total} />{Math.abs(later) >= 0.01 && <> · ועוד <Total value={later} /> בתאריכים הבאים</>}</p>
       </div>
 
+      {waiting.length > 0 && <button class="btn primary big" onClick={() => setRun(waiting)}>{triageLabel(waiting.length)}</button>}
+
       {groups.length === 0 && <p class="muted center">לא נמצאו עסקאות.</p>}
       {groups.length === 0 && (q || merchant || month || cat || account) && (
         <button class="btn ghost more" onClick={() => { setQ(''); setMonth(''); setCat(''); setAccount('') }}>ניקוי הסינון</button>
@@ -124,6 +136,9 @@ export function Transactions({ ctx, txs, initialCategory: query, initialMonth = 
         <button class="btn ghost more" onClick={() => setLimit(limit + 200)}>{list.length - limit === 1 ? 'הצג עוד עסקה אחת' : `הצג עוד ${Math.min(200, list.length - limit)} עסקאות`}</button>
       )}
       <TxSheet tx={open} txs={txs} ctx={ctx} onClose={() => setOpen(null)} onShowAll={(name) => { setQ(name); setMonth(''); setCat(''); setAccount(''); setOpen(null) }} />
+      <Sheet open={!!run} onClose={() => setRun(null)} title="סיווג מהיר">
+        {run && <TriageRun items={run} txs={txs} ctx={ctx} onClose={() => setRun(null)} />}
+      </Sheet>
     </div>
   )
 }
@@ -147,12 +162,12 @@ export function TxSheet({ tx, txs, ctx, onClose, onShowAll }: { tx: Tx | null; t
     ctx.toast(null) // an undo of an earlier choice must not run on top of this one
     await ctx.run(async () => {
       // Read in the queue, after any write that is still on its way (such as an undo).
-      const before = await enqueue(async () => (cached() ?? ctx.data).rules.filter(([k]) => k === key).pop()?.[1])
-      ctx.setData(await saveRule(ctx.sheetId, ctx.data, key, category))
+      const before = await enqueue(async () => ruleOf(cached() ?? ctx.data, key))
+      ctx.setData(await saveRules(ctx.sheetId, ctx.data, [[key, category]]))
       if (openId.current === tx.id) onClose()
       ctx.toast({
         text: `סווג כ${category}`,
-        undo: async () => ctx.setData(await (before === undefined ? deleteRule(ctx.sheetId, ctx.data, key) : saveRule(ctx.sheetId, ctx.data, key, before))),
+        undo: async () => ctx.setData(await saveRules(ctx.sheetId, ctx.data, [[key, before ?? null]])),
       })
     })
     setSaving(null)
@@ -178,7 +193,7 @@ function TxDetails({ tx, txs, cats, saving, onChoose, onShowAll }: {
   const name = displayName(tx.description)
   const spent = same.filter((t) => t.amount < 0).reduce((s, t) => s - t.amount, 0)
   const thisMonth = upTo(same, today).filter((t) => monthKey(t.date) === monthKey(today) && t.amount < 0).reduce((s, t) => s - t.amount, 0)
-  const options = [...cats, ...NON_SPENDING].filter((c) => tx.amount > 0 || c !== INCOME)
+  const options = pickable(cats, tx.amount)
   const ordered = [...options.filter((c) => c === tx.category), ...options.filter((c) => c !== tx.category)]
   const pending = saving?.key === ruleKey(tx) ? saving.category : null
   return (

@@ -59,6 +59,20 @@ export function Card({ children, title, action, class: cls = '' }: { children: C
   )
 }
 
+/** What to show the user when something failed. */
+export const errorText = (e: unknown) => {
+  const { message } = e as Error
+  return message === 'Failed to fetch' ? 'אין חיבור לגיליון. בדוק את האינטרנט ונסה שוב.' : message
+}
+
+/** Scrolls to a section once its screen has rendered, opening it first if it is collapsed. */
+export const scrollToSection = (id: string) =>
+  setTimeout(() => {
+    const el = document.getElementById(id)
+    el?.querySelector('details')?.setAttribute('open', '')
+    el?.scrollIntoView({ behavior: 'smooth' })
+  }, 100)
+
 // An open sheet has its own history entry on the same address, so the back button closes it.
 let leaving = false // our history.back() was called and has not landed yet
 

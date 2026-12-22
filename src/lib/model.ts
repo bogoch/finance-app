@@ -12,7 +12,9 @@ export type Tx = {
   merchant: string // normalized description, the key for category rules
   source: 'card' | 'bank'
   category: string
+  added: string // the day the row was added to the sheet, YYYY-MM-DD; empty when unknown
   time: number | null // exact purchase time when the card company sends one (ms)
+  notRecurring?: boolean // the user said this merchant is not a monthly charge
 }
 
 export type Settings = {
@@ -20,6 +22,8 @@ export type Settings = {
   alertThreshold: number
   categories: string[]
   aliases: Record<string, string> // renamed categories: old name to new name
+  notRecurring: string[] // merchants the user said are not a monthly charge
+  categoryBudgets: Record<string, number> // optional monthly budget per category
 }
 
 // Categories that are not spending: excluded from totals and charts.
@@ -27,6 +31,9 @@ export const INCOME = 'הכנסה'
 export const CARD_PAYMENT = 'חיוב כרטיס'
 export const NON_SPENDING = new Set([INCOME, CARD_PAYMENT])
 export const OTHER = 'אחר'
+
+/** Categories that can be chosen for a transaction with this amount. */
+export const pickable = (categories: string[], amount: number) => [...categories, ...NON_SPENDING].filter((c) => amount > 0 || c !== INCOME)
 
 export const DEFAULT_CATEGORIES = [
   'סופר ומכולת',
@@ -49,6 +56,8 @@ export const DEFAULT_SETTINGS: Settings = {
   alertThreshold: 500,
   categories: DEFAULT_CATEGORIES,
   aliases: {},
+  notRecurring: [],
+  categoryBudgets: {},
 }
 
 /**
@@ -68,6 +77,24 @@ export function categoryResolver(s: Settings): (category: string) => string {
     }
     return c ?? OTHER
   }
+}
+
+/**
+ * The category budgets under the names the user has now: a renamed category keeps its budget, a deleted
+ * one loses it. Anything that is not a positive amount is ignored.
+ */
+export function currentBudgets(budgets: unknown, s: Settings): Record<string, number> {
+  if (!budgets || typeof budgets !== 'object' || Array.isArray(budgets)) return {}
+  const resolve = categoryResolver(s)
+  const out = new Map<string, number>()
+  for (const [category, v] of Object.entries(budgets)) {
+    const amount = typeof v === 'number' || typeof v === 'string' ? Math.round(Number(v)) : 0
+    const name = resolve(category)
+    const mine = name === category
+    if (!(amount > 0) || !Number.isFinite(amount) || !s.categories.includes(name) || (name === OTHER && !mine)) continue
+    if (mine || !out.has(name)) out.set(name, amount) // the current name wins over an old one
+  }
+  return Object.fromEntries(out)
 }
 
 export const cleanCategoryName = (name: string) => name.trim().replace(/\s+/g, ' ')
@@ -91,19 +118,22 @@ export function renameError(name: string, s: Settings, own: string): string | nu
 
 // Built-in keyword rules, checked after the user's own rules.
 const KEYWORDS: [string, string[]][] = [
+  // Names that contain a word of another category come first.
   ['בריאות', ['סופר-פארם', 'סופר פארם', 'super-pharm']],
-  ['סופר ומכולת', ['רמי לוי', 'שופרסל', 'סופר', 'מרקט', 'מכולת', 'ויקטורי', 'יוחננוף', 'אושר עד', 'טיב טעם', 'מזויינס', 'חנות המפעל']],
-  ['אוכל בחוץ', ['מסעד', 'קפה', 'פיצה', 'דומינוס', 'בורגר', 'כוורת', 'חלביה', 'סושי', 'wolt', 'וולט', 'תן ביס', '10bis', 'בלנד', 'תרבוש']],
-  ['רכב ותחבורה', ['דלק', 'פז ', 'פז-', 'yellow', 'סונול', 'דור אלון', 'פנגו', 'מוביט', 'רב קו', 'רכבת', 'חניון', 'גט טקסי', 'gett', 'מ.התחבורה']],
+  ['דיור וחשבונות', ['סופרגז']],
+  ['מנויים', ['רמי לוי תקשורת', 'רמי לוי סלולר']],
+  ['סופר ומכולת', ['רמי לוי', 'שופרסל', 'סופר', 'מרקט', 'מכולת', 'ויקטורי', 'יוחננוף', 'אושר עד', 'טיב טעם', 'מזויינס', 'חנות המפעל', 'am:pm', 'am pm', 'ampm', 'yango deli', 'קרפור', 'carrefour', 'יינות ביתן', 'חצי חינם', 'מחסני השוק', 'קשת טעמים']],
+  ['אוכל בחוץ', ['מסעד', 'קפה', 'פיצה', 'דומינוס', 'בורגר', 'כוורת', 'חלביה', 'סושי', 'wolt', 'וולט', 'תן ביס', '10bis', 'בלנד', 'תרבוש', 'ארומה', 'aroma espresso', 'קופיקס', 'cofix', 'לנדוור', 'מקדונלד', 'mcdonald', 'kfc', 'שווארמה', 'פלאפל', 'חומוס', 'גלידה', 'מאפיי', 'רולדין', 'סיבוס', 'cibus', 'uber eats', 'uber *eats', 'uber* eats', 'ubereats']],
+  ['רכב ותחבורה', ['דלק', 'פז ', 'פז-', 'yellow', 'סונול', 'דור אלון', 'פנגו', 'מוביט', 'רב קו', 'רכבת', 'חניון', 'גט טקסי', 'gett', 'מ.התחבורה', 'סלופארק', 'cellopark', 'אחוזות החוף', 'מנהרות הכרמל', 'yango', 'uber']],
   ['ביטוחים', ['ביטוח', 'שומרה', 'איילון', 'הראל', 'מגדל', 'הפניקס', 'מנורה', 'כלל ']],
   ['בריאות', ['מכבי', 'כללית', 'מאוחדת', 'לאומית', 'פארם', 'אופטיקה', 'רופא', 'מרפאה', 'סופר-פארם']],
-  ['מנויים', ['google', 'anthropic', 'claude', 'netflix', 'נטפליקס', 'spotify', 'ספוטיפיי', 'disney', 'דיסני', 'apple.com', 'icloud', 'hot mobile', 'הוט ', 'פרטנר', 'סלקום', 'פלאפון', 'openai', 'youtube']],
-  ['קניות אונליין', ['amazon', 'amzn', 'aliexpress', 'indiegogo', 'ebay', 'shein', 'temu', 'kkstore', 'whop']],
-  ['בילויים', ['כרטיסים', 'סינמה', 'יס פלאנט', 'פאדל', 'הופעה', 'תיאטרון', 'באבא יאגה']],
+  ['מנויים', ['google', 'anthropic', 'claude', 'netflix', 'נטפליקס', 'spotify', 'ספוטיפיי', 'disney', 'דיסני', 'apple.com', 'icloud', 'hot mobile', 'הוט ', 'פרטנר', 'סלקום', 'פלאפון', 'openai', 'youtube', 'chatgpt', 'microsoft', 'adobe', 'dropbox', 'github', 'linkedin', 'בזק בינלאומי', 'בזק החברה', 'גולן טלקום']],
+  ['קניות אונליין', ['amazon', 'amzn', 'aliexpress', 'indiegogo', 'ebay', 'shein', 'temu', 'kkstore', 'whop', 'iherb', 'asos', 'etsy']],
+  ['בילויים', ['כרטיסים', 'סינמה', 'יס פלאנט', 'פאדל', 'הופעה', 'תיאטרון', 'באבא יאגה', 'קולנוע', 'תאטרון', 'מוזיאון', 'eventim']],
   ['העברות', ['bit', 'ביט', 'paybox', 'פייבוקס', 'העברה']],
   ['עמלות', ['דמי כרטיס', 'עמלה', 'דמי ניהול', 'ריבית']],
   ['תרומות', ['האגודה למען החייל', 'עמותה', 'תרומה']],
-  ['דיור וחשבונות', ['שכר דירה', 'שכירות', 'ארנונה', 'חברת החשמל', 'חברת חשמל', 'תאגיד מים', 'סופרגז', 'אמישראגז', 'פזגז', 'ועד בית', 'עירית', 'עיריית', 'משכנתא']],
+  ['דיור וחשבונות', ['שכר דירה', 'שכירות', 'ארנונה', 'חברת החשמל', 'חברת חשמל', 'תאגיד מים', 'אמישראגז', 'פזגז', 'ועד בית', 'עירית', 'עיריית', 'משכנתא', 'מי אביבים', 'הגיחון']],
 ]
 
 // Hints from the category Visa Cal sends.
@@ -222,6 +252,7 @@ export function rowsToTxs(values: unknown[][], rules: Map<string, string>): Tx[]
     account: col('account'),
     hash: col('hash'),
     by: col('scraped by'),
+    added: col('scraped at'),
   }
   const out: Tx[] = []
   values.slice(1).forEach((r, i) => {
@@ -240,6 +271,7 @@ export function rowsToTxs(values: unknown[][], rules: Map<string, string>): Tx[]
       account: String(r[c.account] ?? ''),
       merchant: normalizeMerchant(description),
       source,
+      added: parseDate(r[c.added]) ?? '',
       time: timeFromHash(String(r[c.hash] ?? '')),
     }
     out.push({ ...base, category: categorize(base, rules) })
@@ -365,18 +397,24 @@ export const daysInMonth = (month: string) => {
  * plus what last month spent in the rest of the month. A listed charge replaces last month's
  * matching one (the previous payment of the same plan), so it is not counted twice.
  * Falls back to the daily pace so far when there is no last month.
+ * `expected`: monthly charges still to come this month. Only ones without a row last month or a listed
+ * one are added (a bank charge while the bank file is old); the others are already counted.
  */
-export function forecast(txs: Tx[], today: string): number | null {
+export function forecast(txs: Tx[], today: string, expected: { merchant: string; amount: number; next: string }[] = []): number | null {
   const cur = monthKey(today)
   const prev = addMonths(cur, -1)
   const day = Number(today.slice(8, 10))
   const now = cumulative(txs, cur, day)[day - 1] ?? 0
-  if (day === daysInMonth(cur)) return now
   const known = txs.filter((t) => monthKey(t.date) === cur && t.date > today && isSpending(t))
-  const sure = now + spend(known)
   const last = txs.filter((t) => monthKey(t.date) === prev)
+  // Last month only speaks for the days still ahead: an earlier charge there is not in `rest` below.
+  const ahead = day === daysInMonth(cur) ? [] : last.filter((t) => Number(t.date.slice(8, 10)) > day)
+  const counted = new Set([...ahead, ...known].map((t) => t.merchant))
+  const extra = expected.filter((e) => !counted.has(e.merchant)).reduce((s, e) => s + e.amount, 0)
+  const sure = now + spend(known) + extra
+  if (day === daysInMonth(cur)) return sure
   if (spend(last) > 0) {
-    const rest = last.filter((t) => Number(t.date.slice(8, 10)) > day && isSpending(t))
+    const rest = ahead.filter(isSpending)
     for (const k of known) {
       // The amount alone is not enough for plans: the first payment is often bigger.
       const plan = rest.findIndex((t) => isNextPayment(t, k))
@@ -396,6 +434,20 @@ export function byCategory(txs: Tx[]): { category: string; total: number }[] {
     .map(([category, total]) => ({ category, total }))
     .filter((x) => x.total > 0.005)
     .sort((a, b) => b.total - a.total)
+}
+
+export type BudgetLine = { category: string; spent: number; budget: number; over: number }
+
+/** This month's categories: the ones with a budget (also when nothing was spent yet), and the rest. */
+export function categoryLines(thisMonth: Tx[], budgets: Record<string, number> = {}) {
+  const lines = Object.entries(budgets).map(([category, budget]): BudgetLine => {
+    const spent = spend(thisMonth.filter((t) => t.category === category)) || 0 // never -0
+    return { category, spent, budget, over: Math.max(0, Math.round(spent) - budget) }
+  })
+  return {
+    budgeted: lines.sort((a, b) => b.spent - a.spent),
+    rest: byCategory(thisMonth).filter((c) => !Object.hasOwn(budgets, c.category)),
+  }
 }
 
 export function monthlyTotals(txs: Tx[], lastMonth: string, count: number) {
@@ -487,7 +539,7 @@ export function insights(all: Tx[], today: string): Insight[] {
   return out
 }
 
-export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: string; date: string }
+export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: string; date: string; txId: string }
 
 export const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
 
@@ -573,8 +625,10 @@ export function displayName(desc: string): string {
 /**
  * Consecutive months, ending at the merchant's latest month, in which it charged exactly once.
  * Earlier months with extra charges don't matter, so one odd month doesn't hide a subscription.
+ * Everything that looks for monthly charges starts here, so this is where the user's "not a subscription" applies.
  */
 export function singleChargeRun(list: Tx[]): Tx[] {
+  if (list.some((t) => t.notRecurring)) return []
   const perMonth = new Map<string, Tx[]>()
   for (const t of list) perMonth.set(monthKey(t.date), [...(perMonth.get(monthKey(t.date)) ?? []), t])
   const months = [...perMonth.keys()].sort()
@@ -613,7 +667,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
     const list = same.filter((t, i) => same.some((o, j) => j !== i && (t.time === null || o.time === null || Math.abs(t.time - o.time) <= 600_000)))
     if (list.length > 1 && -list[0].amount >= 20) {
       const t = list[0]
-      alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${displayName(t.description)} באותו יום` })
+      alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, txId: t.id, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${displayName(t.description)} באותו יום` })
     }
   }
 
@@ -625,7 +679,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
       (o) => o.merchant === t.merchant && o.date < t.date && daysBetween(o.date, t.date) >= 7 && daysBetween(o.date, t.date) <= 70 && Math.abs(o.amount - t.amount) <= -t.amount * 0.15,
     )
     if (-t.amount >= threshold && daysBetween(t.date, today) <= 30 && !regular) {
-      alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${displayName(t.description)}` })
+      alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, txId: t.id, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${displayName(t.description)}` })
     }
   }
 
@@ -650,7 +704,7 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
     if (daySpread(run.map((t) => Number(t.date.slice(8, 10)))) > 6) continue
     const prev = before[before.length - 1]
     if (-b.amount >= hi * 1.05 && -b.amount - hi >= 3) {
-      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, text: `המנוי ב-${displayName(b.description)} התייקר: ₪${fmt(-prev.amount)} ← ₪${fmt(-b.amount)}` })
+      alerts.push({ id: `price:${merchant}:${b.id}`, kind: 'price', date: b.date, txId: b.id, text: `מנוי התייקר: ₪${fmt(-prev.amount)} ← ₪${fmt(-b.amount)} ב-${displayName(b.description)}` })
     }
   }
   return alerts.sort((x, y) => (x.date < y.date ? 1 : -1))
@@ -676,3 +730,18 @@ export function changeLabel(now: number, avg: number): { up: boolean; text: stri
 
 /** A merchant name with any Hebrew in it reads right to left, even when it starts in English. */
 export const nameDir = (name: string): 'rtl' | undefined => (/[\u05d0-\u05ea]/.test(name) ? 'rtl' : undefined)
+
+export const BANK_REMIND_DAYS = 35
+
+/** How far the uploaded bank data reaches. null when no bank file was ever uploaded. */
+export function bankFreshness(txs: Tx[], today: string): { last: string; count: number; stale: boolean } | null {
+  let last = ''
+  let count = 0
+  for (const t of txs) {
+    if (t.source !== 'bank' || t.date > today) continue
+    count++
+    if (t.date > last) last = t.date
+  }
+  if (!count) return null
+  return { last, count, stale: (Date.parse(today) - Date.parse(last)) / 86400000 > BANK_REMIND_DAYS }
+}

@@ -1,19 +1,37 @@
-import { useMemo, useState } from 'preact/hooks'
+import { useMemo, useState, useRef } from 'preact/hooks'
 import { count, type Tx } from '../lib/model.ts'
-import { expectedCharges, findInstallments, findRecurring, type Recurring as Rec } from '../lib/recurring.ts'
-import { Card, Money, Name, Sheet, catColor, monthName, shortDate, todayIso } from '../ui.tsx'
+import { expectedCharges, findInstallments, findRecurring, type Recurring as Rec, hiddenRecurring } from '../lib/recurring.ts'
+import { Card, Money, Name, Sheet, catColor, monthName, shortDate, todayIso, Icon } from '../ui.tsx'
+import type { Ctx, Toast } from '../App.tsx'
 
-export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
+export function Recurring({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
+  const { categories: cats, notRecurring } = ctx.data.settings
   const today = todayIso()
   const items = useMemo(() => findRecurring(txs, today), [txs, today])
   const plans = useMemo(() => findInstallments(txs, today), [txs, today])
+  const hidden = useMemo(() => hiddenRecurring(txs, notRecurring), [txs, notRecurring])
+  const hiddenTitle = useRef<HTMLElement>(null)
   const [open, setOpen] = useState<Rec | null>(null)
   const active = items.filter((r) => r.active)
-  const stopped = items.filter((r) => !r.active)
+  const stopped = items.filter((r) => !r.active && !r.unknown)
+  const unknown = items.filter((r) => r.unknown)
   const monthly = active.reduce((s, r) => s + r.amount, 0) + plans.reduce((s, p) => s + p.amount, 0)
   // Late ones first, then the soonest, also when they are next month.
   const waiting = expectedCharges(active, today).filter((r) => r.next < today)
   const upcoming = [...waiting, ...active.filter((r) => r.next >= today).sort((a, b) => (a.next < b.next ? -1 : 1))].slice(0, 3)
+
+  const hide = async (merchant: string) => {
+    setOpen(null)
+    const toast: Toast = { text: 'הוסתר מהקבועים', undone: 'הוחזר לקבועים', undo: () => ctx.setRecurring(merchant, true) }
+    ctx.toast(toast)
+    const ok = await ctx.run(() => ctx.setRecurring(merchant, false))
+    if (!ok) ctx.toast((now) => (now === toast ? null : now)) // nothing to undo
+  }
+  const restore = (merchant: string) => {
+    hiddenTitle.current?.focus() // the tapped button goes away
+    ctx.toast(null) // an undo of hiding it has nothing left to do
+    ctx.run(() => ctx.setRecurring(merchant, true))
+  }
 
   return (
     <div class="stack">
@@ -33,7 +51,7 @@ export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
         )}
       </section>
 
-      {items.length === 0 && plans.length === 0 && (
+      {items.length === 0 && plans.length === 0 && hidden.length === 0 && (
         <Card>
           <p class="muted">עוד לא זיהיתי חיובים קבועים. צריך לפחות חודשיים של נתונים עם חיוב אחד בחודש מאותו בית עסק.</p>
         </Card>
@@ -68,6 +86,15 @@ export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
             </Card>
           )}
 
+          {unknown.length > 0 && (
+            <Card title="מחכים לקובץ בנק חדש">
+              <p class="muted small">קובץ הבנק האחרון ישן, אז אי אפשר לדעת אם החיובים האלה ממשיכים. הם לא נספרים בסכום החודשי.</p>
+              <ul class="rec-list">
+                {unknown.map((r) => <RecRow r={r} cats={cats} onClick={() => setOpen(r)} muted />)}
+              </ul>
+            </Card>
+          )}
+
           {stopped.length > 0 && (
             <Card title="הפסיקו לחייב?">
               <p class="muted small">חיובים שחזרו כל חודש ולא הופיעו ב-40 הימים האחרונים.</p>
@@ -79,13 +106,28 @@ export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
         </div>
       </div>
 
+      {hidden.length > 0 && (
+        <details class="card hidden-rec">
+          <summary ref={hiddenTitle}>הוסתרו ({hidden.length}) <Icon name="chevron" size={18} /></summary>
+          <p class="muted small">סימנת שהם לא חיובים קבועים, אז הם לא נספרים כאן.</p>
+          <ul class="rec-list">
+            {hidden.map((h) => (
+              <li key={h.merchant}>
+                <span class="rec-main"><bdi>{h.name}</bdi></span>
+                <button class="btn ghost" aria-label={`החזר לקבועים: ${h.name}`} onClick={() => restore(h.merchant)}>החזר</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       <Sheet open={!!open} onClose={() => setOpen(null)} title={open?.name ?? ''}>
         {open && (
           <>
             <p class="sheet-amount"><Money value={open.amount} /> <span class="muted small">לחודש</span></p>
             <dl class="details">
               <dt>יום חיוב</dt><dd>בסביבות ה-{open.day} לחודש</dd>
-              <dt>החיוב הבא</dt><dd>{open.late ? `היה צפוי ב-${shortDate(open.next)}` : open.active ? shortDate(open.next) : 'לא צפוי'}</dd>
+              <dt>החיוב הבא</dt><dd>{open.late ? `היה צפוי ב-${shortDate(open.next)}` : open.active ? shortDate(open.next) : open.unknown ? 'לא ידוע, קובץ הבנק ישן' : 'לא צפוי'}</dd>
               <dt>בשנה</dt><dd><Money value={open.amount * 12} /></dd>
               <dt>קטגוריה</dt><dd>{open.category}</dd>
             </dl>
@@ -95,6 +137,10 @@ export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
                 <li><span>{monthName(h.date.slice(0, 7), true)}</span><Money value={h.amount} /></li>
               ))}
             </ul>
+            <div class="not-rec">
+              <button class="btn link" onClick={() => hide(open.merchant)}>זה לא חיוב קבוע</button>
+              <p class="muted small">לא ייספר בחיובים הקבועים. העסקאות וההוצאות לא משתנות.</p>
+            </div>
           </>
         )}
       </Sheet>

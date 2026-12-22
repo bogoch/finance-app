@@ -1,10 +1,9 @@
-## עכשיו (02:56)
-רץ: חלון העסקה (בסקירה), שינוי שם קטגוריה (סבב תיקונים), התראות, אופליין, הרעיון הגדול (בסקירה)
-נכנסו: 5 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: שורה בבית כשכרטיס כנראה הפסיק להתעדכן
-![](https://raw.githubusercontent.com/bogoch/finance-app/claude/night-shift-2026-12-22/.night-shift/reports/2026-12-22/06/after-home-390.jpg)
-בריאות: טסטים עוברים · build עובר
-הבא בתור: תזכורת לקובץ בנק, תיקוני תצוגה קטנים, סיווג מהיר של "אחר"
+## עכשיו (03:10)
+רץ: אופליין, מחשב, תיקוני תצוגה
+נכנסו: 15 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: זיהוי אוטומטי של עוד רשתות מוכרות
+בריאות: טסטים 132/132 · build עובר
+הבא בתור: משתמש מדומה, סקירה של כל הלילה, דוח בוקר
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית `stop`
 
 ---
@@ -16,4 +15,16 @@
 - #03 · opus · shipped after 1 fix round (review found 4 wrong-number cases, then 1) · 2d4dd58 · 02:45
 - #02 · opus · shipped after 1 fix round (hung request blocked later writes; older refresh overwrote newer) · 02:47
 - #09 · opus · shipped after 1 fix round · 2e89c3f · 02:51
-- #06 · sonnet→opus · shipped after 1 fix round (replaced card would nag for months) · 02:56
+- #06 · sonnet→opus · shipped after 1 fix round (replaced card would nag for months) · 02:53
+- #12 · opus · shipped after 1 fix round · 5ebb94c · 02:54
+- #04 · opus · shipped, review clean first time · 7281d08 · 02:55
+- Moonshot · opus · reviewed: ship after 1 fix round (double-counted bills, shifted salaries). Waits for #19, then its own draft PR.
+- #08 · sonnet→opus · shipped after 1 fix (price first, long merchant names clamp) · c1d994a · 02:55
+- #19 · opus · shipped after 3 fix rounds (forecast missed bank charges, late and last-day charges) · c02e737 · 02:59
+- #11 · sonnet→opus · shipped after 1 fix round (upload errors lost or in English) · first load 53→36 kB · 03:01
+- #13 · opus · shipped after a small fix (44px button, delete says the budget goes too) · 03:02
+- #14 · opus · shipped, review clean (2 nits applied) · 03:04
+- Moonshot · opus · draft PR 12 (base: night branch) after headline fix and shared helpers with #19 · 03:04
+- #10 · opus · shipped after 1 fix round (says how far a choice reaches; double tap on back) · 03:07
+- #16 · opus · shipped after copy fix (rent is not a subscription either) · 03:09
+- #20 · opus · shipped after 1 fix round (7 doubtful words removed) · 03:10

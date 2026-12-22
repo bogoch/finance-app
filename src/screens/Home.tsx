@@ -1,18 +1,19 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { CARD_PAYMENT, addMonths, byCategory, count, cumulative, daysInMonth, explainChange, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Driver, type Tx, quietAccounts, quietLines } from '../lib/model.ts'
+import { CARD_PAYMENT, addMonths, byCategory, count, cumulative, daysInMonth, explainChange, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Driver, type Tx, quietAccounts, quietLines, bankFreshness, categoryLines } from '../lib/model.ts'
 import { expectedCharges, findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
-import { Card, Icon, Money, Name, Total, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
+import { Card, Icon, Money, Name, Total, catColor, monthName, shortDate, since, todayIso, scrollToSection } from '../ui.tsx'
 import { TxRow, TxSheet, merchantQuery } from './Transactions.tsx'
 import { UpdateNow } from './UpdateNow.tsx'
+import { WhatsNew } from './WhatsNew.tsx'
 
 export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const today = todayIso()
   const { settings, dismissed, lastRun } = ctx.data
   const mtd = useMemo(() => monthToDate(txs, today), [txs, today])
-  const cats = useMemo(() => byCategory(mtd.thisMonth), [mtd])
+  const { budgeted, rest: cats } = useMemo(() => categoryLines(mtd.thisMonth, settings.categoryBudgets), [mtd, settings.categoryBudgets])
   const alerts = useMemo(
     () => findAlerts(txs, today, settings.alertThreshold).filter((a) => !dismissed.includes(a.id)),
     [txs, today, settings.alertThreshold, dismissed],
@@ -25,14 +26,14 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     () => ({ now: cumulative(txs, cur, day), prev: cumulative(txs, prevKey, daysInMonth(prevKey)) }),
     [txs, cur, day, prevKey],
   )
-  const projected = useMemo(() => forecast(txs, today), [txs, today])
+  const recurring = useMemo(() => findRecurring(txs, today), [txs, today])
+  const upcoming = useMemo(() => expectedCharges(recurring, today), [recurring, today])
+  const projected = useMemo(() => forecast(txs, today, upcoming), [txs, today, upcoming])
   const prevCats = useMemo(() => {
     const m = new Map<string, number>()
     for (const c of byCategory(txs.filter((t) => monthKey(t.date) === prevKey && Number(t.date.slice(8, 10)) <= day))) m.set(c.category, c.total)
     return m
   }, [txs, prevKey, day])
-  const recurring = useMemo(() => findRecurring(txs, today), [txs, today])
-  const upcoming = useMemo(() => expectedCharges(recurring, today), [recurring, today])
   const drivers = useMemo(
     () => explainChange(txs, today, new Set(recurring.filter((r) => r.active).map((r) => r.merchant))),
     [txs, today, recurring],
@@ -43,12 +44,20 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const wrap = useMemo(() => lastMonthSummary(txs, today), [txs, today])
   const facts = useMemo(() => insights(txs, today), [txs, today])
   const [open, setOpen] = useState<Tx | null>(null)
+  const [allAlerts, setAllAlerts] = useState(false)
+  const moreAlerts = alerts.length - 2
   const updated = since(lastRun)
   const quiet = updated.stale ? [] : quietLines(quietAccounts(txs, today, lastRun))
-  const showAccounts = (e: Event) => {
+  const bank = bankFreshness(txs, today)
+  const showInSettings = (id: string) => (e: Event) => {
     e.preventDefault()
     ctx.go('settings')
-    setTimeout(() => document.getElementById('accounts')?.scrollIntoView({ behavior: 'smooth' }), 100)
+    scrollToSection(id)
+  }
+  const editBudgets = (e: Event) => {
+    e.preventDefault()
+    ctx.go('settings')
+    scrollToSection('categories')
   }
   const max = Math.max(...cats.map((c) => c.total), 1)
   const budget = settings.budget
@@ -58,13 +67,18 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     <div class="stack">
       {alerts.length > 0 && (
         <section class="alerts" aria-label="התראות">
-          {alerts.slice(0, 4).map((a) => (
-            <div class="alert-item">
+          {(allAlerts ? alerts : alerts.slice(0, 2)).map((a) => (
+            <div class="alert-item" key={a.id}>
               <Icon name="alert" size={20} />
-              <span>{a.text}</span>
+              <button class="alert-text" onClick={() => setOpen(txs.find((t) => t.id === a.txId) ?? null)}><span>{a.text}</span></button>
               <button class="btn small ghost" onClick={() => ctx.run(async () => ctx.setData(await dismiss(ctx.sheetId, ctx.data, a.id)))}>ראיתי</button>
             </div>
           ))}
+          {moreAlerts > 0 && (
+            <button class="btn link alerts-more" aria-expanded={allAlerts} onClick={() => setAllAlerts(!allAlerts)}>
+              {allAlerts ? 'פחות התראות' : moreAlerts === 1 ? 'עוד התראה אחת' : `עוד ${moreAlerts} התראות`}
+            </button>
+          )}
         </section>
       )}
 
@@ -143,6 +157,8 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         )}
       </section>
 
+      <WhatsNew txs={txs} loadedAt={ctx.data.loadedAt} today={today} cats={settings.categories} onOpen={setOpen} />
+
       <div class="grid-2 home-grid">
         {txs.length === 0 && (
           <Card title="עוד אין נתונים" class="area-pace">
@@ -161,8 +177,30 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           )}
         </Card>}
 
-        <Card title="לפי קטגוריה" class="area-cats">
-          {cats.length === 0 && <p class="muted">אין עדיין הוצאות החודש.</p>}
+        <Card title="לפי קטגוריה" class="area-cats" action={txs.length > 0 && <a class="pill" href="#/settings" onClick={editBudgets}>{budgeted.length ? 'תקציבים' : 'הגדרת תקציב'}</a>}>
+          {cats.length + budgeted.length === 0 && <p class="muted">אין עדיין הוצאות החודש.</p>}
+          {budgeted.length > 0 && (
+            <>
+              {/* Two groups, because the bars mean different things: share of the budget here, size next to the biggest category below. */}
+              <div class="cat-group"><h3>מול התקציב</h3><span class="mark-key"><i />היום בחודש</span></div>
+              <ul class="cat-bars">
+                {budgeted.map((c) => (
+                  <li>
+                    <button class="cat-row budgeted" onClick={() => ctx.go('tx', c.category)}>
+                      <span class="cat-name"><i class="dot" style={{ background: catColor(c.category, settings.categories) }} />{c.category}</span>
+                      <span class="budget-val"><Total value={Math.round(c.spent)} /> מתוך <Money value={c.budget} /></span>
+                      <span class="bar">
+                        <span class={`fill ${c.over ? 'over' : ''}`} style={{ inlineSize: `${Math.max(0, Math.min(c.spent / c.budget, 1)) * 100}%`, background: c.over ? undefined : catColor(c.category, settings.categories) }} />
+                        <span class="month-mark" style={{ insetInlineStart: `min(${(day / days) * 100}%, 100% - 6px)` }} />
+                      </span>
+                      {c.over > 0 && <span class="over-note small"><Money value={c.over} /> מעל התקציב</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {cats.length > 0 && <div class="cat-group"><h3>בלי תקציב</h3></div>}
+            </>
+          )}
           <ul class="cat-bars">
             {cats.map((c) => (
               <li>
@@ -205,13 +243,18 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       </p>
       {quiet.length > 0 && (
         <p class="quiet-note">
-          <a href="#/settings" onClick={showAccounts}>
+          <a href="#/settings" onClick={showInSettings('accounts')}>
             {quiet.map((q) => (
               <span key={q.name}>
                 {q.whole ? 'כל כרטיסי' : 'כרטיס'} <bdi>{q.name}</bdi>: אין עסקאות כבר {q.days} יום. אולי הסריקה {q.whole ? 'שלהם' : 'שלו'} נתקעה.
               </span>
             ))}
           </a>
+        </p>
+      )}
+      {bank?.stale && (
+        <p class="quiet-note bank-note">
+          <a href="#/settings" onClick={showInSettings('bank-upload')}>קובץ הבנק האחרון עד {shortDate(bank.last)}. להעלות חדש</a>
         </p>
       )}
       <UpdateNow ctx={ctx} />

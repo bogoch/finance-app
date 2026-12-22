@@ -1,10 +1,10 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { explainChange, normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey, quietAccounts, quietLines, companyOf } from '../src/lib/model.ts'
+import { explainChange, normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey, quietAccounts, quietLines, companyOf, bankFreshness, type Tx, categoryLines } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
-import { findRecurring } from '../src/lib/recurring.ts'
+import { expectedCharges, findRecurring } from '../src/lib/recurring.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
 const row = (date: string, amount: number, desc: string, cat = '', hash = `${date}${desc}${amount}`) => [date, amount, desc, '', cat, '1111', hash, '', '2026-01-01', 'moneyman', '', 'ILS']
@@ -96,6 +96,17 @@ test('bank sheet: header detection, card payments and income excluded from spend
   assert.equal(cat['ישראכרט בע"מ - 1234'], CARD_PAYMENT)
   assert.equal(cat['ביטוח לאומי'], INCOME)
   assert.deepEqual(byCategory(txs).map((c) => c.total), [50])
+})
+
+test('categories with a budget are measured against it, also with no spending or only refunds', () => {
+  const txs = rowsToTxs([H,
+    row('01/01/2026', -500.4, 'קפה'), row('02/01/2026', -360, 'קפה'), row('02/01/2026', -90, 'שופרסל'),
+    row('03/01/2026', -800.4, 'דלק'), row('03/01/2026', 50, 'מכבי'),
+  ], new Map())
+  assert.deepEqual(categoryLines(txs), { budgeted: [], rest: byCategory(txs) })
+  const { budgeted, rest } = categoryLines(txs, { 'אוכל בחוץ': 800, 'בריאות': 100, 'ביטוחים': 300, 'רכב ותחבורה': 800 })
+  assert.deepEqual(budgeted.map((c) => [c.category, Math.round(c.spent), c.over]), [['אוכל בחוץ', 860, 60], ['רכב ותחבורה', 800, 0], ['ביטוחים', 0, 0], ['בריאות', -50, 0]])
+  assert.deepEqual(rest.map((c) => c.category), ['סופר ומכולת'])
 })
 
 test('keyword matching: Latin words must start a word, Hebrew matches inside', () => {
@@ -361,6 +372,42 @@ test('explainChange: a bank charge is not a saving while the bank file does not 
   assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')])[0].kind, 'gone')
 })
 
+test('forecast includes the monthly charges Home still expects, once', () => {
+  const bank = (date: string, amount: number, desc: string) => { const r = row(date, amount, desc); r[9] = 'bank-upload'; return r }
+  const cards = [row('25/11/2026', -300, 'נעליים'), row('05/12/2026', -1000, 'איקאה')]
+  const rent = (...dates: string[]) => dates.map((d) => bank(d, -3000, 'שכר דירה'))
+  const total = (today: string, ...rows: unknown[][]) => {
+    const txs = parse(...rows)
+    return forecast(txs, today, expectedCharges(findRecurring(txs, today), today))
+  }
+  const old = [...rent('28/08/2026', '28/09/2026', '28/10/2026'), bank('20/11/2026', -10, 'עמלה')]
+  assert.equal(total('2026-12-22', ...cards, ...old), 4300)
+  // last month's rent is known, so it is already in the forecast
+  assert.equal(total('2026-12-22', ...cards, ...rent('28/09/2026', '28/10/2026', '28/11/2026'), bank('30/11/2026', -10, 'עמלה')), 4310)
+  // last month's rent came on an earlier day, and Home still waits for this month's
+  assert.equal(total('2026-12-22', ...cards, ...rent('24/09/2026', '24/10/2026', '21/11/2026'), bank('30/11/2026', -10, 'עמלה')), 4310)
+  // the last day of a short month, and a charge a few days late
+  assert.equal(total('2026-11-30', row('05/11/2026', -1000, 'איקאה'), ...['31/08/2026', '30/09/2026', '31/10/2026'].map((d) => row(d, -3000, 'גן'))), 4000)
+  assert.equal(total('2026-12-12', ...cards.slice(1), ...['10/09/2026', '10/10/2026', '10/11/2026'].map((d) => row(d, -3000, 'גן'))), 4000)
+  // already listed for later this month
+  assert.equal(total('2026-12-22', ...cards, ...old, row('28/12/2026', -3000, 'שכר דירה')), 4300)
+  // due on the last day of the month
+  assert.equal(total('2026-12-31', ...cards, ...rent('31/08/2026', '30/09/2026', '31/10/2026'), bank('20/11/2026', -10, 'עמלה')), 4000)
+  // no rows at all last month
+  assert.equal(total('2026-12-22', cards[1], ...rent('28/08/2026', '28/09/2026', '28/10/2026')), 4000)
+})
+
+test('explainChange: a monthly bank charge follows the bank file, not today', () => {
+  const bank = (date: string, amount: number, desc: string) => { const r = row(date, amount, desc); r[9] = 'bank-upload'; return r }
+  const base = [row('01/04/2026', -100, 'קפה'), row('01/03/2026', -100, 'קפה'), ...['01', '02', '03'].map((m) => bank(`10/${m}/2026`, -3000, 'שכר דירה'))]
+  // the file ends before the 10th: no claim, however late in the month it is
+  assert.deepEqual(brief([...base, bank('31/03/2026', -10, 'עמלה')], '2026-04-29'), [['שכר דירה', -3000, 'nodata']])
+  // the file ends a few days after the 10th: it may still come. 10 days after it, the charge stopped
+  assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')], '2026-04-20')[0].kind, 'pending')
+  assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')], '2026-04-29')[0].kind, 'pending')
+  assert.equal(why([...base, bank('28/04/2026', -10, 'עמלה')], '2026-04-29')[0].kind, 'gone')
+})
+
 test('explainChange: a bank charge is not called new when last month has no bank file', () => {
   const bank = (date: string, amount: number, desc: string) => { const r = row(date, amount, desc); r[9] = 'bank-upload'; return r }
   const base = [row('01/04/2026', -100, 'קפה'), row('01/03/2026', -100, 'קפה'), bank('10/04/2026', -3000, 'שכר דירה')]
@@ -445,4 +492,50 @@ test('quietLines: a company whose cards are all quiet gets one line, others one 
     { name: '4444', whole: false, days: 35 },
     { name: '5555', whole: false, days: 36 },
   ])
+})
+
+test('bankFreshness: newest bank date, count, and stale only past 35 days', () => {
+  const tx = (date: string, source: 'bank' | 'card' = 'bank') => ({ date, source }) as Tx
+  assert.equal(bankFreshness([], '2026-12-22'), null)
+  assert.equal(bankFreshness([tx('2026-12-20', 'card')], '2026-12-22'), null)
+  assert.deepEqual(bankFreshness([tx('2026-10-01'), tx('2026-11-17'), tx('2026-12-21', 'card')], '2026-12-22'), { last: '2026-11-17', count: 2, stale: false })
+  assert.equal(bankFreshness([tx('2026-11-16')], '2026-12-22')!.stale, true)
+  // A future-dated row does not make the file look fresh.
+  assert.deepEqual(bankFreshness([tx('2026-11-01'), tx('2027-01-01')], '2026-12-22'), { last: '2026-11-01', count: 1, stale: true })
+})
+
+test('alerts point at the transaction they are about', () => {
+  const rows = [
+    H,
+    row('01/01/2026', -74.9, 'GOOGLE ONE', '', 'g0'),
+    row('01/02/2026', -74.9, 'GOOGLE ONE', '', 'g1'),
+    row('02/03/2026', -89.9, 'GOOGLE ONE', '', 'g2'),
+    row('05/03/2026', -40, 'קפה', '', 'c1'),
+    row('05/03/2026', -40, 'קפה', '', 'c2'),
+    row('06/03/2026', -700, 'אופטיקה', '', 'o1'),
+  ]
+  const txs = rowsToTxs(rows, new Map())
+  const alerts = findAlerts(txs, '2026-03-10', 500)
+  const by = Object.fromEntries(alerts.map((a) => [a.kind, a]))
+  for (const a of alerts) assert.ok(txs.some((t) => t.id === a.txId), a.id)
+  assert.equal(by.price.txId, 'g2')
+  assert.match(by.price.text, /74\.9.*89\.9.*GOOGLE/) // prices first: a long name is what gets cut
+  assert.equal(by.large.txId, 'o1')
+  assert.equal(by.duplicate.txId, txs.find((t) => t.description === 'קפה')!.id)
+})
+
+test('built-in merchant names: common chains, and names that contain a word of another category', () => {
+  const cat = (desc: string) => rowsToTxs([H, row('01/12/2026', -50, desc)], new Map())[0].category
+  assert.equal(cat('AM:PM תל אביב'), 'סופר ומכולת')
+  assert.equal(cat('ארומה אספרסו בר'), 'אוכל בחוץ')
+  assert.equal(cat('רמי לוי שיווק השקמה'), 'סופר ומכולת')
+  assert.equal(cat('רמי לוי תקשורת'), 'מנויים')
+  assert.equal(cat('סופרגז חברה להפצת גז'), 'דיור וחשבונות')
+  assert.equal(cat('סופר-פארם סניף 12'), 'בריאות')
+  assert.equal(cat('UBER EATS'), 'אוכל בחוץ')
+  assert.equal(cat('UBER *EATS'), 'אוכל בחוץ')
+  assert.equal(cat('YANGO DELI'), 'סופר ומכולת')
+  assert.equal(cat('פיצוחניה'), OTHER)
+  assert.equal(cat('AMPM דיזנגוף'), 'סופר ומכולת')
+  assert.equal(cat('UBER TRIP'), 'רכב ותחבורה')
 })
