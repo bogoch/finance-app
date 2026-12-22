@@ -281,3 +281,23 @@ test('rules: a card bill in the bank file stays a card payment in both direction
   assert.equal(catOf(bank(-900, 'ישראכרט'), rules), CARD_PAYMENT)
   assert.equal(catOf(bank(40, 'ישראכרט'), rules), CARD_PAYMENT)
 })
+
+test('forecast: the next payment of a plan replaces a bigger first payment', () => {
+  const txs = parse(
+    rowM('20/11/2026', -500, 'ספה', 'תשלום 1 מתוך 3', 'p1'), row('25/11/2026', -600, 'רמי לוי'),
+    row('05/12/2026', -400, 'רמי לוי'), rowM('20/12/2026', -300, 'ספה', 'תשלום 2 מתוך 3', 'p2'),
+  )
+  assert.equal(forecast(txs, '2026-12-10'), 1300)
+})
+
+test('insights: a refund bigger than the purchase, or one refund for two purchases, hides them', () => {
+  const first = (...rows: unknown[][]) => insights(parse(row('02/03/2026', -200, 'רמי לוי'), ...rows), '2026-03-10')[0].text
+  assert.ok(first(row('01/03/2026', -1000, 'מקרר'), row('04/03/2026', 1100, 'מקרר')).includes('רמי לוי'))
+  assert.ok(first(row('01/03/2026', -1000, 'מקרר'), row('02/03/2026', -500, 'מקרר'), row('04/03/2026', 1500, 'מקרר')).includes('רמי לוי'))
+})
+
+test('large alert: a usual big basket every week or two is regular', () => {
+  const txs = parse(row('28/02/2026', -540, 'רמי לוי'), row('07/03/2026', -520, 'רמי לוי'), row('19/03/2026', -515, 'רמי לוי'))
+  const large = findAlerts(txs, '2026-03-20', 500).filter((a) => a.kind === 'large').map((a) => a.date)
+  assert.deepEqual(large, ['2026-02-28'])
+})

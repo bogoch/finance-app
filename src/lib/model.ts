@@ -273,7 +273,9 @@ export function forecast(txs: Tx[], today: string): number | null {
   if (spend(last) > 0) {
     const rest = last.filter((t) => Number(t.date.slice(8, 10)) > day && isSpending(t))
     for (const k of known) {
-      const i = rest.findIndex((t) => t.merchant === k.merchant && Math.abs(t.amount - k.amount) <= Math.abs(k.amount) * 0.25)
+      // The amount alone is not enough for plans: the first payment is often bigger.
+      const plan = rest.findIndex((t) => isNextPayment(t, k))
+      const i = plan >= 0 ? plan : rest.findIndex((t) => t.merchant === k.merchant && Math.abs(t.amount - k.amount) <= Math.abs(k.amount) * 0.25)
       if (i >= 0) rest.splice(i, 1)
     }
     return sure + Math.max(0, spend(rest))
@@ -334,6 +336,8 @@ function withoutRefunded(txs: Tx[]): Tx[] {
   const refunds = txs.filter((t) => t.amount > 0 && isSpending(t))
   return txs.filter((t) => {
     if (t.amount >= 0 || !isSpending(t)) return false
+    // Got back at least everything paid to this shop.
+    if (spend(txs.filter((x) => x.merchant === t.merchant && (x.amount < 0 || x.date >= t.date))) < 0.005) return false
     const later = refunds.filter((r) => r.merchant === t.merchant && r.date >= t.date)
     const one = later.find((r) => close(r.amount, -t.amount))
     const used = one ? [one] : close(later.reduce((s, r) => s + r.amount, 0), -t.amount) ? later : []
@@ -382,7 +386,14 @@ export type Alert = { id: string; kind: 'price' | 'duplicate' | 'large'; text: s
 
 export const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
 
-const INSTALLMENT = /תשלום\s*\d+\s*מתוך\s*\d+/
+export const INSTALLMENT = /תשלום\s*(\d+)\s*מתוך\s*(\d+)/
+
+/** b is the payment right after a in the same installment plan. */
+function isNextPayment(a: Tx, b: Tx): boolean {
+  const x = a.memo.match(INSTALLMENT)
+  const y = b.memo.match(INSTALLMENT)
+  return !!x && !!y && a.merchant === b.merchant && x[2] === y[2] && Number(y[1]) === Number(x[1]) + 1
+}
 
 /** Shorter merchant name for display: drops order codes like "AMAZON MKTPL*510Y64RB2" -> "AMAZON MKTPL". */
 export function displayName(desc: string): string {
@@ -450,10 +461,10 @@ export function findAlerts(all: Tx[], today: string, threshold: number): Alert[]
 
   // Large charge.
   for (const t of recent) {
-    // Rent and other big bills that come every month are expected, not alerts. A similar charge
-    // a few days earlier doesn't count: that is a second purchase, not a monthly bill.
+    // Rent and other big bills that come every month are expected, not alerts. Neither is a
+    // usual big basket. A similar charge less than a week earlier doesn't count: that is a second purchase.
     const regular = txs.some(
-      (o) => o.merchant === t.merchant && o.date < t.date && daysBetween(o.date, t.date) >= 25 && daysBetween(o.date, t.date) <= 70 && Math.abs(o.amount - t.amount) <= -t.amount * 0.15,
+      (o) => o.merchant === t.merchant && o.date < t.date && daysBetween(o.date, t.date) >= 7 && daysBetween(o.date, t.date) <= 70 && Math.abs(o.amount - t.amount) <= -t.amount * 0.15,
     )
     if (-t.amount >= threshold && daysBetween(t.date, today) <= 30 && !regular) {
       alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${displayName(t.description)}` })

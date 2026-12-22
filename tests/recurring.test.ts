@@ -144,3 +144,33 @@ test('a charge that was due at the end of last month is still expected; next mon
 test('a recurring charge already listed with a future date is still expected', () => {
   assert.deepEqual(expected('2026-12-10', ...gym(), r('12/12/2026', -30, 'GYM')), [['GYM', '2026-12-12', false]])
 })
+
+test('installments: a first payment three times the rest, or a small last one, is still one plan', () => {
+  const p = plans('2026-04-10',
+    r('05/02/2026', -300, 'ספה', 'תשלום 1 מתוך 10'), r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10'), r('05/04/2026', -100, 'ספה', 'תשלום 3 מתוך 10'))
+  assert.deepEqual(p.map((x) => x.paid), [3])
+  assert.deepEqual(plans('2026-04-10',
+    r('05/02/2026', -100, 'ספה', 'תשלום 1 מתוך 3'), r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 3'), r('05/04/2026', -40, 'ספה', 'תשלום 3 מתוך 3')), [])
+})
+
+test('installments: a postponed month does not show the plan twice', () => {
+  const p = plans('2026-05-10',
+    r('05/02/2026', -100, 'ספה', 'תשלום 1 מתוך 10'), r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10'), r('05/05/2026', -100, 'ספה', 'תשלום 3 מתוך 10'))
+  assert.deepEqual(p.map((x) => x.paid), [3])
+  assert.deepEqual(plans('2026-03-10', r('28/01/2026', -130, 'ספה', 'תשלום 1 מתוך 10'), r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10')).map((x) => x.paid), [2])
+  // two equal plans, only one of them moved on: both are still running
+  const two = plans('2026-05-10',
+    r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10'), r('28/03/2026', -100, 'ספה', 'תשלום 2 מתוך 10'), r('05/05/2026', -100, 'ספה', 'תשלום 3 מתוך 10'))
+  assert.deepEqual(two.map((x) => x.paid).sort(), [2, 3])
+})
+
+test('installments: after a bigger first payment, what is left uses the next listed amount', () => {
+  const [p] = plans('2026-02-10', r('05/02/2026', -300, 'ספה', 'תשלום 1 מתוך 4'), r('05/03/2026', -100, 'ספה', 'תשלום 2 מתוך 4'))
+  assert.deepEqual([p.paid, p.amount, p.remaining], [1, 100, 300])
+})
+
+test('a charge stays late for the full 10 days after a 31-day month', () => {
+  const rows = [r('12/11/2026', -30, 'GYM'), r('12/12/2026', -30, 'GYM'), r('21/01/2027', -9, 'קפה')]
+  assert.deepEqual(expected('2027-01-22', ...rows), [['GYM', '2027-01-12', true]])
+  assert.deepEqual(expected('2027-01-23', ...rows), [])
+})

@@ -1,5 +1,5 @@
 // Detects recurring charges (subscriptions, insurance, phone bills) and installment plans.
-import { addMonths, daySpread, daysBetween, daysInMonth, displayName, isSpending, monthKey, singleChargeRun, upTo, type Tx } from './model.ts'
+import { INSTALLMENT, addMonths, daySpread, daysBetween, daysInMonth, displayName, isSpending, monthKey, singleChargeRun, upTo, type Tx } from './model.ts'
 
 export type Recurring = {
   merchant: string
@@ -30,8 +30,6 @@ export type Installment = {
 
 // How long after its expected date a charge is still waited for.
 const LATE_DAYS = 10
-
-const INSTALLMENT = /תשלום\s*(\d+)\s*מתוך\s*(\d+)/
 
 function nextDate(last: string, day: number): string {
   const m = addMonths(monthKey(last), 1)
@@ -72,7 +70,8 @@ export function findRecurring(all: Tx[], today: string): Recurring[] {
     const last = charges[charges.length - 1]
     const day = median(days)
     const next = nextDate(last.date, day)
-    const active = daysBetween(last.date, today) <= 40
+    const overdue = next < today && daysBetween(next, today) <= LATE_DAYS
+    const active = daysBetween(last.date, today) <= 40 || overdue
     out.push({
       merchant,
       name: displayName(last.description),
@@ -84,7 +83,7 @@ export function findRecurring(all: Tx[], today: string): Recurring[] {
       last: last.date,
       next,
       active,
-      late: active && next < today && daysBetween(next, today) <= LATE_DAYS && newest.get(last.account)! > next,
+      late: overdue && newest.get(last.account)! > next,
       history: charges.map((t) => ({ date: t.date, amount: -t.amount })),
     })
   }
@@ -108,23 +107,29 @@ function shiftMonths(date: string, n: number): string {
 }
 
 /**
+ * How far apart the amounts of two payments of one plan are, or null when they can't be one plan.
+ * The first payment can be much bigger than the rest, and the last one smaller or a bit odd.
+ */
+function amountGap(before: Payment, after: Payment): number | null {
+  const a = -before.t.amount
+  const b = -after.t.amount
+  const off = Math.abs(a - b) / Math.min(a, b)
+  const last = after.paid === after.total
+  if (a > b && (last || before.paid === 1)) return off
+  return off > (last ? 1 : 0.05) ? null : off
+}
+
+/**
  * How badly a payment fits a plan of the same shop and length (lower is better), or null when it
  * belongs to another plan: that payment number is already there, the plan started in another month
- * (up to 6 days of drift are fine), or the amount is clearly different. The first payment
- * is often bigger and the last one odd, so for those the amount is only a hint.
+ * (up to 6 days of drift are fine), or the amount is clearly different.
  */
 function misfit(plan: Plan, p: Payment, start: string): number | null {
   if (plan.payments.some((x) => x.paid === p.paid)) return null
   const days = daysBetween(plan.start, start)
   if (monthKey(plan.start) !== monthKey(start) && days > 6) return null
-  // Payments come sorted by number, so only the plan's first entry can be payment 1.
-  const known = plan.payments[plan.payments.length - 1]
-  const a = -known.t.amount
-  const b = -p.t.amount
-  const off = Math.abs(a - b) / Math.min(a, b)
-  const loose = p.paid === p.total || (known.paid === 1 && a > b)
-  if (off > (loose ? 1 : 0.05)) return null
-  return days + off * 100
+  const off = amountGap(plan.payments[plan.payments.length - 1], p)
+  return off === null ? null : days + off * 100
 }
 
 /**
@@ -153,7 +158,18 @@ export function findInstallments(txs: Tx[], today: string): Installment[] {
       if (best) best.payments.push(p)
       else plans.push({ start, payments: [p] })
     }
+    const continued = new Set<Plan>()
     plans.forEach((plan, i) => {
+      // A postponed payment moves the start, so the rest of the plan looks like a new one: keep only that.
+      const end = plan.payments[plan.payments.length - 1]
+      const rest = plans.find((o) => {
+        const p = o.payments[0]
+        return !continued.has(o) && p.paid === end.paid + 1 && p.t.date > end.t.date && amountGap(end, p) !== null
+      })
+      if (rest) {
+        continued.add(rest)
+        return
+      }
       const done = plan.payments.filter((p) => p.t.date <= today)
       // Only future payments listed so far: the plan is known but nothing was paid yet.
       const { t, paid: number, total } = done[done.length - 1] ?? plan.payments[0]
@@ -161,14 +177,17 @@ export function findInstallments(txs: Tx[], today: string): Installment[] {
       if (paid >= total) return
       const next = shiftMonths(t.date, 1)
       if (next < today && daysBetween(next, today) > 45) return
+      // Payments already listed for later dates are exact; the others cost like the next listed one.
+      const ahead = plan.payments.filter((p) => p.paid > paid)
+      const amount = -(ahead.find((p) => p.paid > 1)?.t ?? t).amount
       out.push({
         key: `${group}|${plan.start}|${i}`,
         name: displayName(t.description),
         category: t.category,
-        amount: -t.amount,
+        amount,
         paid,
         total,
-        remaining: (total - paid) * -t.amount,
+        remaining: ahead.reduce((s, p) => s - p.t.amount, 0) + (total - paid - ahead.length) * amount,
         last: t.date,
         endMonth: addMonths(monthKey(t.date), total - number),
       })
