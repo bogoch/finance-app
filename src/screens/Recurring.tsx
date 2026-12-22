@@ -3,6 +3,7 @@ import { count, type Tx } from '../lib/model.ts'
 import { expectedCharges, findInstallments, findRecurring, type Recurring as Rec, hiddenRecurring } from '../lib/recurring.ts'
 import { Card, Money, Name, Sheet, catColor, monthName, shortDate, todayIso, Icon } from '../ui.tsx'
 import type { Ctx, Toast } from '../App.tsx'
+import { NowAhead } from './Forward.tsx'
 
 export function Recurring({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const { categories: cats, notRecurring } = ctx.data.settings
@@ -37,6 +38,7 @@ export function Recurring({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
 
   return (
     <div class="stack">
+      <NowAhead />
       <section class="card hero">
         <p class="eyebrow">חיובים קבועים בכל חודש</p>
         <p class="hero-amount"><Money value={Math.round(monthly)} /></p>
