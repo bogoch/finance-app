@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
 import { checkRun, getGhToken, pendingRun, startScrape, forgetRun, nextAuto } from '../lib/github.ts'
 import { load } from '../lib/store.ts'
+import { count } from '../lib/model.ts'
 import { Icon } from '../ui.tsx'
 
 // 'unloaded': the scrape succeeded but reading the new data from the sheet failed.
@@ -48,7 +49,7 @@ export function UpdateNow({ ctx }: { ctx: Ctx }) {
               c.setData(d)
               loaded = true
               const added = d.rows.length - before
-              setMsg(added > 0 ? `עודכן. ${added} עסקאות חדשות.` : 'עודכן. אין עסקאות חדשות.')
+              setMsg(added > 0 ? `עודכן. ${count(added, 'עסקה חדשה אחת', 'עסקאות חדשות')}.` : 'עודכן. אין עסקאות חדשות.')
             })
             if (!loaded) setMsg('הסריקה הצליחה, אבל הנתונים החדשים לא נטענו. נסה לרענן.')
             setPhase(loaded ? 'done' : 'unloaded')

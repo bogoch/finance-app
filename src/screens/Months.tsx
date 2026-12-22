@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks'
-import { addMonths, monthKey, monthlyFlow, monthlyTotals, upTo, type Tx } from '../lib/model.ts'
+import { addMonths, changeLabel, monthKey, monthlyFlow, monthlyTotals, upTo, type Tx } from '../lib/model.ts'
 import type { Ctx } from '../App.tsx'
 import { Card, Money, Total, monthName, todayIso } from '../ui.tsx'
 
@@ -65,7 +65,7 @@ export function Months({ txs: all, ctx }: { txs: Tx[]; ctx: Ctx }) {
               <g class="bar-g" onClick={() => setSel(m.month)} onMouseEnter={() => setHover(m.month)} onMouseLeave={() => setHover(null)}>
                 <rect class="hit" x={x - slot / 2} y={0} width={slot} height={H} />
                 <path class={`bar-mark ${isSel ? 'sel' : ''}`} d={roundedTop(x - barW / 2, y, barW, h, 4)} />
-                {(isSel || hover === m.month) && (
+                {(isSel || hover === m.month) && Math.round(v) !== 0 && (
                   <text class="bar-label" x={x} y={y - 8} text-anchor="middle">{v < 0 && '-'}₪{Math.round(Math.abs(v)).toLocaleString('he-IL')}</text>
                 )}
                 <text class={`axis-label ${isSel ? 'sel' : ''}`} x={x} y={H - 8} text-anchor="middle">{monthName(m.month)}</text>
@@ -79,29 +79,29 @@ export function Months({ txs: all, ctx }: { txs: Tx[]; ctx: Ctx }) {
 
       <Card title={`פירוק ${monthName(selected.month, true)}`} action={<strong><Total value={selected.total} /></strong>}>
         {selected.categories.length === 0 && <p class="muted">אין הוצאות בחודש הזה.</p>}
-        <table class="cmp">
+        {selected.categories.length > 0 && <table class="cmp">
           <thead>
             <tr><th>קטגוריה</th><th>החודש</th><th>ממוצע 3 קודמים</th></tr>
           </thead>
           <tbody>
             {selected.categories.map((c) => {
               const avg = prev3.get(c.category) ?? 0
-              const diff = avg > 0 ? (c.total - avg) / avg : null
+              const change = prev3.size > 0 ? changeLabel(c.total, avg) : null // no badges without earlier months
               return (
                 <tr class="clickable" onClick={() => ctx.go('tx', c.category, selected.month)}>
-                  <td>{c.category}</td>
+                  <td><span class="cmp-name">{c.category}</span></td>
                   <td><Money value={Math.round(c.total)} /></td>
                   <td>
                     <Money value={Math.round(avg)} />
-                    {diff !== null && Math.abs(diff) >= 0.15 && (
-                      <span class={`badge ${diff > 0 ? 'up' : 'down'}`}><bdi dir="ltr">{diff > 0 ? '+' : '-'}{Math.round(Math.abs(diff) * 100)}%</bdi></span>
+                    {change && (
+                      <><wbr /><span class={`badge ${change.up ? 'up' : 'down'}`}><bdi dir={change.ltr ? 'ltr' : 'rtl'}>{change.text}</bdi></span></>
                     )}
                   </td>
                 </tr>
               )
             })}
           </tbody>
-        </table>
+        </table>}
       </Card>
       <FlowCard flow={flow} current={current} />
     </div>

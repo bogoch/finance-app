@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'preact/hooks'
-import type { Tx } from '../lib/model.ts'
+import { count, type Tx } from '../lib/model.ts'
 import { expectedCharges, findInstallments, findRecurring, type Recurring as Rec } from '../lib/recurring.ts'
-import { Card, Money, Sheet, catColor, monthName, shortDate, todayIso } from '../ui.tsx'
+import { Card, Money, Name, Sheet, catColor, monthName, shortDate, todayIso } from '../ui.tsx'
 
 export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
   const today = todayIso()
@@ -21,13 +21,13 @@ export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
         <p class="eyebrow">חיובים קבועים בכל חודש</p>
         <p class="hero-amount"><Money value={Math.round(monthly)} /></p>
         <p class="delta-sub">
-          בערך <Money value={monthly * 12} /> בשנה · {active.length} מנויים וחשבונות{plans.length ? ` · ${plans.length} עסקאות בתשלומים` : ''}
+          בערך <Money value={monthly * 12} /> בשנה · {count(active.length, 'מנוי או חשבון אחד', 'מנויים וחשבונות')}{plans.length ? ` · ${count(plans.length, 'עסקה אחת בתשלומים', 'עסקאות בתשלומים')}` : ''}
         </p>
         {upcoming.length > 0 && (
           <div class="upcoming">
             <span class="muted small">החיובים הבאים</span>
             {upcoming.map((r) => (
-              <span class="up-chip"><b>{r.late && 'היה צפוי ב-'}{shortDate(r.next)}</b> <bdi>{r.name}</bdi> <Money value={r.amount} /></span>
+              <span class="up-chip"><b>{r.late && 'היה צפוי ב-'}{shortDate(r.next)}</b> <Name>{r.name}</Name> <Money value={r.amount} /></span>
             ))}
           </div>
         )}
@@ -55,7 +55,7 @@ export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
                 {plans.map((p) => (
                   <li class="plan">
                     <div class="rec-top">
-                      <span class="rec-name"><i class="dot" style={{ background: catColor(p.category, cats) }} /><bdi>{p.name}</bdi></span>
+                      <span class="rec-name"><i class="dot" style={{ background: catColor(p.category, cats) }} /><Name>{p.name}</Name></span>
                       <Money value={p.amount} />
                     </div>
                     <div class="bar thin"><span class="fill" style={{ inlineSize: `${(p.paid / p.total) * 100}%` }} /></div>
@@ -108,7 +108,7 @@ function RecRow({ r, cats, onClick, muted = false }: { r: Rec; cats: string[]; o
     <li>
       <button class={`rec-row ${muted ? 'muted-row' : ''}`} onClick={onClick}>
         <span class="rec-main">
-          <span class="rec-name"><i class="dot" style={{ background: catColor(r.category, cats) }} /><bdi>{r.name}</bdi></span>
+          <span class="rec-name"><i class="dot" style={{ background: catColor(r.category, cats) }} /><Name>{r.name}</Name></span>
           <span class="tx-sub">
             {r.late ? `היה צפוי ב-${shortDate(r.next)}` : r.active ? `בערך ב-${r.day} לחודש` : `חויב לאחרונה ב-${shortDate(r.last)}`} · {r.months} חודשים
           </span>

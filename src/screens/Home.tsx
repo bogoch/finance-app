@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, explainChange, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Driver, type Tx, quietAccounts, quietLines } from '../lib/model.ts'
+import { CARD_PAYMENT, addMonths, byCategory, count, cumulative, daysInMonth, explainChange, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Driver, type Tx, quietAccounts, quietLines } from '../lib/model.ts'
 import { expectedCharges, findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
-import { Card, Icon, Money, Total, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
+import { Card, Icon, Money, Name, Total, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
 import { TxRow, TxSheet, merchantQuery } from './Transactions.tsx'
 import { UpdateNow } from './UpdateNow.tsx'
 
@@ -105,7 +105,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           <details class="why">
             <summary>
               <span class="why-title">למה {drivers[0].diff > 0 ? 'יותר' : 'פחות'}?</span>
-              <span class="why-top">{drivers[0].diff / (mtd.now - mtd.before) >= 0.5 ? 'בעיקר' : 'בין השאר'} <bdi>{drivers[0].name}</bdi></span>
+              <span class="why-top">{drivers[0].diff / (mtd.now - mtd.before) >= 0.5 ? 'בעיקר' : 'בין השאר'} <Name>{drivers[0].name}</Name></span>
               <Icon name="chevron" size={18} />
             </summary>
             <ul>
@@ -113,7 +113,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
                 <li>
                   <button class="why-row" onClick={() => ctx.go('tx', merchantQuery(d.merchant))}>
                     <span class="why-main">
-                      <span class="why-name"><bdi>{d.name}</bdi></span>
+                      <span class="why-name"><Name>{d.name}</Name></span>
                       {whyNote(d) && <span class="why-note">{whyNote(d)}</span>}
                     </span>
                     <span class="why-diff">
@@ -153,9 +153,9 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           <PaceChart now={pace.now} prev={pace.prev} days={Math.max(days, pace.prev.length)} budget={budget} />
           {upcoming.length > 0 && (
             <p class="muted small upcoming-note">
-              עוד צפויים החודש {upcoming.length} חיובים קבועים, <Money value={Math.round(upcomingTotal)} /> בסך הכל
-              {nextCharge && <> (הבא: <bdi>{nextCharge.name}</bdi> ב-{shortDate(nextCharge.next)})</>}.{' '}
-              {late.map((r) => <><bdi>{r.name}</bdi> היה צפוי ב-{shortDate(r.next)}.{' '}</>)}
+              {upcoming.length === 1 ? 'עוד צפוי' : 'עוד צפויים'} החודש {count(upcoming.length, 'חיוב קבוע אחד', 'חיובים קבועים')}, <Money value={Math.round(upcomingTotal)} />{upcoming.length > 1 && ' בסך הכל'}
+              {nextCharge && <> (הבא: <Name>{nextCharge.name}</Name> ב-{shortDate(nextCharge.next)})</>}.{' '}
+              {late.map((r) => <><Name>{r.name}</Name> היה צפוי ב-{shortDate(r.next)}.{' '}</>)}
               <a href="#/recurring">לכל הקבועים</a>
             </p>
           )}

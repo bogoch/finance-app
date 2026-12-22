@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { scrollMemory } from './lib/scroll.ts'
 import { signIn, signOut, storedToken, tokenMinutesLeft, hasHint, AuthError, parseSheetId } from './lib/google.ts'
 import { cached, getSheetId, setSheetId, clearAll, load, txsOf, type Data } from './lib/store.ts'
 import { Home } from './screens/Home.tsx'
@@ -45,8 +46,19 @@ export function App() {
 
   // Filters passed by go() (e.g. tapping a category) apply once; plain tab taps show everything.
   const viaGo = useRef(false)
+  const pendingScroll = useRef<number | null>(null)
   useEffect(() => {
+    // Screens start at the top; going back to the transactions list returns to the same spot.
+    history.scrollRestoration = 'manual'
+    const memory = scrollMemory()
+    const visit = () => {
+      const { key, y } = memory.visit(history.state?.scroll, scrollY, routeFromHash() === 'tx')
+      history.replaceState({ ...history.state, scroll: key }, '')
+      return y
+    }
+    visit()
     const on = () => {
+      pendingScroll.current = visit()
       if (!viaGo.current) {
         setTxQuery('')
         setTxMonth('')
@@ -62,6 +74,13 @@ export function App() {
       removeEventListener('popstate', skipDeadSheetEntry)
     }
   }, [])
+
+  // After the new screen is in the page, so it is tall enough to scroll.
+  useLayoutEffect(() => {
+    if (pendingScroll.current === null) return
+    scrollTo(0, pendingScroll.current)
+    pendingScroll.current = null
+  }, [route])
 
   useEffect(() => {
     if (!toast || toast.busy) return
