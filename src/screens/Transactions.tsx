@@ -33,7 +33,7 @@ export function Transactions({ ctx, txs, initialCategory: query, initialMonth = 
   const today = todayIso()
   // Shown by name in the search box; editing the box turns it into a normal text search.
   const [merchant, setMerchant] = useState(query.startsWith(MERCHANT) ? query.slice(MERCHANT.length) : '')
-  const initialCategory = merchant ? '' : query
+  const initialCategory = query.startsWith(MERCHANT) ? '' : query
   const [q, setQuery] = useState(() => {
     const t = merchant && txs.find((t) => merchantKey(t) === merchant)
     return t ? displayName(t.description) : merchant

@@ -446,3 +446,23 @@ test('quietLines: a company whose cards are all quiet gets one line, others one 
     { name: '5555', whole: false, days: 36 },
   ])
 })
+
+test('alerts point at the transaction they are about', () => {
+  const rows = [
+    H,
+    row('01/01/2026', -74.9, 'GOOGLE ONE', '', 'g0'),
+    row('01/02/2026', -74.9, 'GOOGLE ONE', '', 'g1'),
+    row('02/03/2026', -89.9, 'GOOGLE ONE', '', 'g2'),
+    row('05/03/2026', -40, 'קפה', '', 'c1'),
+    row('05/03/2026', -40, 'קפה', '', 'c2'),
+    row('06/03/2026', -700, 'אופטיקה', '', 'o1'),
+  ]
+  const txs = rowsToTxs(rows, new Map())
+  const alerts = findAlerts(txs, '2026-03-10', 500)
+  const by = Object.fromEntries(alerts.map((a) => [a.kind, a]))
+  for (const a of alerts) assert.ok(txs.some((t) => t.id === a.txId), a.id)
+  assert.equal(by.price.txId, 'g2')
+  assert.match(by.price.text, /74\.9.*89\.9.*GOOGLE/) // prices first: a long name is what gets cut
+  assert.equal(by.large.txId, 'o1')
+  assert.equal(by.duplicate.txId, txs.find((t) => t.description === 'קפה')!.id)
+})
