@@ -480,7 +480,7 @@ export function lastMonthSummary(txs: Tx[], today: string) {
   const income = txs.filter((t) => monthKey(t.date) === m && t.category === INCOME).reduce((s, t) => s + t.amount, 0)
   // Bank spending of the month before that this month's bank rows don't reach: a lower total would only mean a missing file.
   const bankDay = Math.max(0, ...txs.filter((t) => t.source === 'bank' && monthKey(t.date) >= m).map((t) => (monthKey(t.date) > m ? 31 : Number(t.date.slice(8, 10)))))
-  const partial = txs.some((t) => t.source === 'bank' && isSpending(t) && monthKey(t.date) === addMonths(m, -1) && Number(t.date.slice(8, 10)) > bankDay)
+  const partial = spend(txs.filter((t) => t.source === 'bank' && isSpending(t) && monthKey(t.date) === addMonths(m, -1) && Number(t.date.slice(8, 10)) > bankDay)) > before.total * 0.05
   return {
     month: m,
     total: cur.total,

@@ -188,6 +188,7 @@ test('last month summary does not call missing bank rows a saving', () => {
   assert.deepEqual(at(), [true, true])
   assert.deepEqual(at(bank('20/03/2026', -1000, 'ארנונה')), [false, false])
   assert.deepEqual(at(bank('01/04/2026', -10, 'עמלה')), [false, false]) // the file covers all of March
+  assert.deepEqual(at(bank('20/03/2026', -1000, 'ארנונה'), bank('28/02/2026', -10, 'עמלה')), [false, false]) // a small late fee doesn't matter
 })
 
 test('a user rule never turns a bank card bill into spending', () => {

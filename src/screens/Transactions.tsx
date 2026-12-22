@@ -189,7 +189,7 @@ function TxDetails({ tx, txs, cats, saving, onChoose, onShowAll }: {
   onShowAll: (tx: Tx) => void
 }) {
   const today = todayIso()
-  const same = useMemo(() => txs.filter((t) => t.merchant === tx.merchant), [tx, txs])
+  const same = useMemo(() => txs.filter((t) => merchantKey(t) === merchantKey(tx)), [tx, txs])
   const name = displayName(tx.description)
   const spent = same.filter((t) => t.amount < 0).reduce((s, t) => s - t.amount, 0)
   const thisMonth = upTo(same, today).filter((t) => monthKey(t.date) === monthKey(today) && t.amount < 0).reduce((s, t) => s - t.amount, 0)
