@@ -20,6 +20,7 @@ export type Settings = {
   alertThreshold: number
   categories: string[]
   aliases: Record<string, string> // renamed categories: old name to new name
+  categoryBudgets: Record<string, number> // optional monthly budget per category
 }
 
 // Categories that are not spending: excluded from totals and charts.
@@ -49,6 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   alertThreshold: 500,
   categories: DEFAULT_CATEGORIES,
   aliases: {},
+  categoryBudgets: {},
 }
 
 /**
@@ -68,6 +70,24 @@ export function categoryResolver(s: Settings): (category: string) => string {
     }
     return c ?? OTHER
   }
+}
+
+/**
+ * The category budgets under the names the user has now: a renamed category keeps its budget, a deleted
+ * one loses it. Anything that is not a positive amount is ignored.
+ */
+export function currentBudgets(budgets: unknown, s: Settings): Record<string, number> {
+  if (!budgets || typeof budgets !== 'object' || Array.isArray(budgets)) return {}
+  const resolve = categoryResolver(s)
+  const out = new Map<string, number>()
+  for (const [category, v] of Object.entries(budgets)) {
+    const amount = typeof v === 'number' || typeof v === 'string' ? Math.round(Number(v)) : 0
+    const name = resolve(category)
+    const mine = name === category
+    if (!(amount > 0) || !Number.isFinite(amount) || !s.categories.includes(name) || (name === OTHER && !mine)) continue
+    if (mine || !out.has(name)) out.set(name, amount) // the current name wins over an old one
+  }
+  return Object.fromEntries(out)
 }
 
 export const cleanCategoryName = (name: string) => name.trim().replace(/\s+/g, ' ')
@@ -396,6 +416,20 @@ export function byCategory(txs: Tx[]): { category: string; total: number }[] {
     .map(([category, total]) => ({ category, total }))
     .filter((x) => x.total > 0.005)
     .sort((a, b) => b.total - a.total)
+}
+
+export type BudgetLine = { category: string; spent: number; budget: number; over: number }
+
+/** This month's categories: the ones with a budget (also when nothing was spent yet), and the rest. */
+export function categoryLines(thisMonth: Tx[], budgets: Record<string, number> = {}) {
+  const lines = Object.entries(budgets).map(([category, budget]): BudgetLine => {
+    const spent = spend(thisMonth.filter((t) => t.category === category)) || 0 // never -0
+    return { category, spent, budget, over: Math.max(0, Math.round(spent) - budget) }
+  })
+  return {
+    budgeted: lines.sort((a, b) => b.spent - a.spent),
+    rest: byCategory(thisMonth).filter((c) => !Object.hasOwn(budgets, c.category)),
+  }
 }
 
 export function monthlyTotals(txs: Tx[], lastMonth: string, count: number) {

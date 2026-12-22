@@ -352,3 +352,62 @@ test('a rename cannot take a name whose transactions belong to another category'
   const deleted = { ...s, categories: s.categories.filter((c) => c !== 'ג') }
   assert.equal(renameError('ב', deleted, 'אוכל בחוץ'), null)
 })
+
+const setBudget = (category: string, amount: number, d = cached()!) => saveSettings('ID', d, { categoryBudgets: { [category]: amount } })
+
+test('category budgets are written only when used, and removed with 0', async () => {
+  threeRows()
+  await load('ID')
+  await saveSettings('ID', cached()!, { budget: 5000 })
+  assert.equal(setting('categoryBudgets'), undefined)
+  await setBudget('אוכל בחוץ', 800)
+  assert.equal(setting('categoryBudgets'), '{"אוכל בחוץ":800}')
+  assert.deepEqual((await load('ID')).settings.categoryBudgets, { 'אוכל בחוץ': 800 })
+  await setBudget('אוכל בחוץ', 0)
+  assert.equal(setting('categoryBudgets'), '{}')
+  assert.equal(setting('budget'), 5000)
+})
+
+test('budgets set on two devices from the same old screen are both kept', async () => {
+  threeRows()
+  const d = await load('ID')
+  await Promise.all([setBudget('אוכל בחוץ', 800, d), setBudget('ביטוחים', 300, d), setBudget(OTHER, 100, d)])
+  await setBudget('ביטוחים', 0, d)
+  assert.deepEqual(cached()!.settings.categoryBudgets, { 'אוכל בחוץ': 800, [OTHER]: 100 })
+})
+
+test('a budget follows renames, also when it is set under the old name', async () => {
+  threeRows()
+  const d = await load('ID')
+  await setBudget('אוכל בחוץ', 800)
+  await rename('אוכל בחוץ', 'מסעדות')
+  assert.equal(setting('categoryBudgets'), '{"מסעדות":800}')
+  await setBudget('אוכל בחוץ', 900, d)
+  assert.deepEqual(cached()!.settings.categoryBudgets, { 'מסעדות': 900 })
+  // A new category that takes the old name starts without a budget.
+  await saveSettings('ID', cached()!, { categories: ['אוכל בחוץ', ...cached()!.settings.categories] })
+  assert.deepEqual((await load('ID')).settings.categoryBudgets, { 'מסעדות': 900 })
+})
+
+test('a budget is dropped with its category and does not move to other', async () => {
+  threeRows()
+  const d = await load('ID')
+  await setBudget('אוכל בחוץ', 800)
+  await saveSettings('ID', cached()!, { categories: cached()!.settings.categories.filter((c) => c !== 'אוכל בחוץ') })
+  assert.equal(setting('categoryBudgets'), '{}')
+  await setBudget('אוכל בחוץ', 900, d) // from a screen that still shows it
+  assert.deepEqual(cached()!.settings.categoryBudgets, {})
+})
+
+test('broken category budgets are ignored, and an unrelated save leaves them alone', async () => {
+  threeRows()
+  for (const bad of ['', '{', 'null', '[800]', '5', '{"אוכל בחוץ":-5,"ביטוחים":"x","בריאות":null,"מנויים":{"a":1},"בילויים":1e999,"constructor":5,"__proto__":5}', JSON.stringify({ [INCOME]: 5 })]) {
+    sheet._settings = [['key', 'value'], ['categoryBudgets', bad]]
+    const d = await load('ID')
+    assert.deepEqual(d.settings.categoryBudgets, {}, bad)
+    await saveSettings('ID', d, { budget: 7 })
+    assert.equal(setting('categoryBudgets'), bad)
+  }
+  sheet._settings = [['key', 'value'], ['categoryBudgets', '{"אוכל בחוץ":"800","ביטוחים":-1}']]
+  assert.deepEqual((await load('ID')).settings.categoryBudgets, { 'אוכל בחוץ': 800 })
+})

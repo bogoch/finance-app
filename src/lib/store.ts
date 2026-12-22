@@ -1,6 +1,6 @@
 // Loads everything from the sheet, keeps a local cache, and writes changes back.
 import { batchGet, append, ensureTab, overwrite, storedToken, AuthError } from './google.ts'
-import { DEFAULT_SETTINGS, NON_SPENDING, OTHER, categoryResolver, rowsToTxs, parseDate, type Settings, type Tx } from './model.ts'
+import { DEFAULT_SETTINGS, NON_SPENDING, OTHER, categoryResolver, currentBudgets, rowsToTxs, parseDate, type Settings, type Tx } from './model.ts'
 
 const SHEET_KEY = 'fa.sheetId'
 const CACHE_KEY = 'fa.cache'
@@ -71,6 +71,7 @@ function parseAliases(v: unknown): Record<string, string> {
 
 function parseSettings(rows: unknown[][]): Settings {
   const s: Settings = { ...DEFAULT_SETTINGS }
+  let budgets: unknown
   for (const [k, v] of rows.slice(1)) {
     if (k === 'budget') s.budget = Number(v) > 0 ? Number(v) : null
     if (k === 'alertThreshold' && Number(v) > 0) s.alertThreshold = Number(v)
@@ -83,7 +84,15 @@ function parseSettings(rows: unknown[][]): Settings {
       }
     }
     if (k === 'aliases') s.aliases = parseAliases(v)
+    if (k === 'categoryBudgets') {
+      try {
+        budgets = JSON.parse(String(v))
+      } catch {
+        /* no budgets */
+      }
+    }
   }
+  s.categoryBudgets = currentBudgets(budgets, s) // needs the categories and aliases, which may come later
   return s
 }
 
@@ -187,6 +196,7 @@ function nextAliases(now: Settings, renamed: Map<string, string>, list: string[]
 
 /**
  * New content for the _settings tab: the changed keys are updated in place, every other row stays as it is.
+ * patch.categoryBudgets holds only the categories to change (0 removes), so two devices don't undo each other.
  * shownCategories is the list the user edited; categories added or removed in the sheet since then are kept that way.
  */
 export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shownCategories: string[]): unknown[][] {
@@ -212,6 +222,13 @@ export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shown
     for (const [c, to] of mine) if (theirs.has(c)) renamed.set(theirs.get(c)!, to)
     next.aliases = nextAliases(now, renamed, list)
   }
+  const current = categoryResolver(next)
+  const budgets = new Map(Object.entries(now.categoryBudgets))
+  for (const [c, amount] of Object.entries(patch.categoryBudgets ?? {})) {
+    const name = current(c) // the category may have been renamed or deleted on another device
+    if (name !== OTHER || c === OTHER) budgets.set(name, amount)
+  }
+  next.categoryBudgets = currentBudgets(Object.fromEntries(budgets), next)
   const values = new Map<unknown, unknown>([
     ['budget', next.budget ?? ''],
     ['alertThreshold', next.alertThreshold],
@@ -219,6 +236,7 @@ export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shown
   ])
   // Written only when it changed: most sheets never need this row.
   if (JSON.stringify(next.aliases) !== JSON.stringify(now.aliases)) values.set('aliases', JSON.stringify(next.aliases))
+  if (JSON.stringify(next.categoryBudgets) !== JSON.stringify(now.categoryBudgets)) values.set('categoryBudgets', JSON.stringify(next.categoryBudgets))
   const [header = ['key', 'value'], ...body] = rows
   const out = body.map((r) => (values.has(r[0]) ? [r[0], values.get(r[0]), ...r.slice(2)] : r))
   for (const [k, v] of values) if (!body.some((r) => r[0] === k)) out.push([k, v])
