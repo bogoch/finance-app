@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { NON_SPENDING, displayName, monthKey, type Tx } from '../lib/model.ts'
+import { NON_SPENDING, displayName, monthKey, spend, upTo, type Tx } from '../lib/model.ts'
 import { saveRule } from '../lib/store.ts'
-import { Icon, Money, Sheet, catColor, dayLabel, monthName, todayIso } from '../ui.tsx'
+import { Icon, Money, Sheet, Total, catColor, dayLabel, monthName, todayIso } from '../ui.tsx'
 
 export function TxRow({ tx, cats, onClick }: { tx: Tx; cats: string[]; onClick?: () => void }) {
   const inst = tx.memo.match(/תשלום\s*(\d+)\s*מתוך\s*(\d+)/)
@@ -63,7 +63,8 @@ export function Transactions({ ctx, txs, initialCategory, initialMonth = '' }: {
     return g
   }, [list, limit])
 
-  const total = list.filter((t) => !NON_SPENDING.has(t.category)).reduce((s, t) => s - t.amount, 0)
+  const total = spend(upTo(list, today))
+  const later = spend(list) - total // rows dated after today: listed, but not spent yet
 
   return (
     <div class="stack">
@@ -86,7 +87,7 @@ export function Transactions({ ctx, txs, initialCategory, initialMonth = '' }: {
             {accounts.map((a) => <option value={a}>{a === 'בנק' ? 'בנק' : `כרטיס ${a}`}</option>)}
           </select>
         </div>
-        <p class="muted small">{list.length} עסקאות · סך הוצאות <Money value={total} /></p>
+        <p class="muted small">{list.length} עסקאות · סך הוצאות <Total value={total} />{Math.abs(later) >= 0.01 && <> · ועוד <Total value={later} /> בתאריכים הבאים</>}</p>
       </div>
 
       {groups.length === 0 && <p class="muted center">לא נמצאו עסקאות.</p>}
@@ -113,7 +114,7 @@ export function Transactions({ ctx, txs, initialCategory, initialMonth = '' }: {
 function DayTotal({ items }: { items: Tx[] }) {
   const out = items.filter((t) => !NON_SPENDING.has(t.category)).reduce((s, t) => s - t.amount, 0)
   if (Math.abs(out) < 0.01) return null
-  return <span class="day-total"><Money value={Math.round(out)} /></span>
+  return <span class="day-total"><Total value={Math.round(out)} /></span>
 }
 
 /** Transaction details + merchant history + category picker. Shared by the list and the home screen. */
@@ -124,7 +125,7 @@ export function TxSheet({ tx, txs, ctx, onClose, onShowAll }: { tx: Tx | null; t
   if (!tx) return null
   const name = displayName(tx.description)
   const spent = same.filter((t) => t.amount < 0).reduce((s, t) => s - t.amount, 0)
-  const thisMonth = same.filter((t) => monthKey(t.date) === monthKey(today) && t.amount < 0).reduce((s, t) => s - t.amount, 0)
+  const thisMonth = upTo(same, today).filter((t) => monthKey(t.date) === monthKey(today) && t.amount < 0).reduce((s, t) => s - t.amount, 0)
   return (
     <Sheet open onClose={onClose} title={tx.description}>
       <div class="stack">

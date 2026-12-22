@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'preact/hooks'
-import { addMonths, monthKey, monthlyFlow, monthlyTotals, type Tx } from '../lib/model.ts'
+import { addMonths, monthKey, monthlyFlow, monthlyTotals, upTo, type Tx } from '../lib/model.ts'
 import type { Ctx } from '../App.tsx'
-import { Card, Money, monthName, todayIso } from '../ui.tsx'
+import { Card, Money, Total, monthName, todayIso } from '../ui.tsx'
 
-export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
-  const current = monthKey(todayIso())
+export function Months({ txs: all, ctx }: { txs: Tx[]; ctx: Ctx }) {
+  const today = todayIso()
+  const current = monthKey(today)
+  const txs = useMemo(() => upTo(all, today), [all, today])
   const months = useMemo(() => monthlyTotals(txs, current, 6), [txs, current])
   const [sel, setSel] = useState(current)
   const [hover, setHover] = useState<string | null>(null)
@@ -56,7 +58,7 @@ export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
           {months.map((m, i) => {
             const x = PW - (i + 0.5) * slot
             const v = value(m)
-            const h = Math.max(scale(v), v > 0 ? 2 : 0)
+            const h = Math.max(scale(v), v > 0 ? 2 : 0) // refunds bigger than spending: no bar, only the label
             const y = H - padBottom - h
             const isSel = m.month === selected.month
             return (
@@ -64,7 +66,7 @@ export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
                 <rect class="hit" x={x - slot / 2} y={0} width={slot} height={H} />
                 <path class={`bar-mark ${isSel ? 'sel' : ''}`} d={roundedTop(x - barW / 2, y, barW, h, 4)} />
                 {(isSel || hover === m.month) && (
-                  <text class="bar-label" x={x} y={y - 8} text-anchor="middle">₪{Math.round(v).toLocaleString('he-IL')}</text>
+                  <text class="bar-label" x={x} y={y - 8} text-anchor="middle">{v < 0 && '-'}₪{Math.round(Math.abs(v)).toLocaleString('he-IL')}</text>
                 )}
                 <text class={`axis-label ${isSel ? 'sel' : ''}`} x={x} y={H - 8} text-anchor="middle">{monthName(m.month)}</text>
               </g>
@@ -75,7 +77,7 @@ export function Months({ txs, ctx }: { txs: Tx[]; ctx: Ctx }) {
         <p class="muted small">לחץ על חודש כדי לראות פירוק לפי קטגוריה. החודש הנוכחי עדיין לא נגמר.</p>
       </Card>
 
-      <Card title={`פירוק ${monthName(selected.month, true)}`} action={<strong><Money value={selected.total} /></strong>}>
+      <Card title={`פירוק ${monthName(selected.month, true)}`} action={<strong><Total value={selected.total} /></strong>}>
         {selected.categories.length === 0 && <p class="muted">אין הוצאות בחודש הזה.</p>}
         <table class="cmp">
           <thead>
@@ -149,9 +151,9 @@ function FlowCard({ flow, current }: { flow: ReturnType<typeof monthlyFlow>; cur
                 <span class={f.net >= 0 ? 'pos' : 'neg'}><Money value={Math.round(f.net)} signed /></span>
               )}
             </div>
-            <div class="flow-bar"><span class="in" style={{ inlineSize: `${(f.income / top) * 100}%` }} /></div>
-            <div class="flow-bar"><span class="out" style={{ inlineSize: `${(f.expenses / top) * 100}%` }} /></div>
-            <p class="muted small"><i class="dot in-dot" /> נכנס <Money value={Math.round(f.income)} /> · <i class="dot out-dot" /> יצא <Money value={Math.round(f.expenses)} /></p>
+            <div class="flow-bar"><span class="in" style={{ inlineSize: `${Math.max(0, f.income / top) * 100}%` }} /></div>
+            <div class="flow-bar"><span class="out" style={{ inlineSize: `${Math.max(0, f.expenses / top) * 100}%` }} /></div>
+            <p class="muted small"><i class="dot in-dot" /> נכנס <Money value={Math.round(f.income)} /> · <i class="dot out-dot" /> יצא <Total value={Math.round(f.expenses)} /></p>
           </li>
         ))}
       </ul>

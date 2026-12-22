@@ -191,6 +191,9 @@ export function spend(txs: Tx[]): number {
 
 export const monthKey = (date: string) => date.slice(0, 7)
 
+/** Rows that already happened. Card companies also send payments dated later this month or next month. */
+export const upTo = (txs: Tx[], today: string) => txs.filter((t) => t.date <= today)
+
 export function addMonths(key: string, n: number): string {
   const [y, m] = key.split('-').map(Number)
   const d = new Date(Date.UTC(y, m - 1 + n, 1))
@@ -202,7 +205,7 @@ export function monthToDate(txs: Tx[], today: string) {
   const cur = monthKey(today)
   const prev = addMonths(cur, -1)
   const day = today.slice(8, 10)
-  const thisMonth = txs.filter((t) => monthKey(t.date) === cur)
+  const thisMonth = upTo(txs, today).filter((t) => monthKey(t.date) === cur)
   const lastSameTime = txs.filter((t) => monthKey(t.date) === prev && t.date.slice(8, 10) <= day)
   const now = spend(thisMonth)
   const before = spend(lastSameTime)
@@ -228,7 +231,9 @@ export const daysInMonth = (month: string) => {
 }
 
 /**
- * Month-end forecast: what's spent so far plus what last month spent in the rest of the month.
+ * Month-end forecast: what's spent so far, plus charges already listed for later this month,
+ * plus what last month spent in the rest of the month. A listed charge replaces last month's
+ * matching one (the previous payment of the same plan), so it is not counted twice.
  * Falls back to the daily pace so far when there is no last month.
  */
 export function forecast(txs: Tx[], today: string): number | null {
@@ -236,12 +241,20 @@ export function forecast(txs: Tx[], today: string): number | null {
   const prev = addMonths(cur, -1)
   const day = Number(today.slice(8, 10))
   const now = cumulative(txs, cur, day)[day - 1] ?? 0
-  const prevDays = daysInMonth(prev)
-  const prevCum = cumulative(txs, prev, prevDays)
-  const prevTotal = prevCum[prevDays - 1]
-  if (prevTotal > 0) return now + Math.max(0, prevTotal - prevCum[Math.min(day, prevDays) - 1])
+  if (day === daysInMonth(cur)) return now
+  const known = txs.filter((t) => monthKey(t.date) === cur && t.date > today && isSpending(t))
+  const sure = now + spend(known)
+  const last = txs.filter((t) => monthKey(t.date) === prev)
+  if (spend(last) > 0) {
+    const rest = last.filter((t) => Number(t.date.slice(8, 10)) > day && isSpending(t))
+    for (const k of known) {
+      const i = rest.findIndex((t) => t.merchant === k.merchant && Math.abs(t.amount - k.amount) <= Math.abs(k.amount) * 0.25)
+      if (i >= 0) rest.splice(i, 1)
+    }
+    return sure + Math.max(0, spend(rest))
+  }
   if (day < 5) return null
-  return (now / day) * daysInMonth(cur)
+  return Math.max(sure, (now / day) * daysInMonth(cur))
 }
 
 export function byCategory(txs: Tx[]): { category: string; total: number }[] {
@@ -290,12 +303,27 @@ export function lastMonthSummary(txs: Tx[], today: string) {
   }
 }
 
+/** Purchases without the ones that were fully refunded later, in one refund or in parts. */
+function withoutRefunded(txs: Tx[]): Tx[] {
+  const close = (a: number, b: number) => Math.abs(a - b) <= b * 0.02
+  const refunds = txs.filter((t) => t.amount > 0 && isSpending(t))
+  return txs.filter((t) => {
+    if (t.amount >= 0 || !isSpending(t)) return false
+    const later = refunds.filter((r) => r.merchant === t.merchant && r.date >= t.date)
+    const one = later.find((r) => close(r.amount, -t.amount))
+    const used = one ? [one] : close(later.reduce((s, r) => s + r.amount, 0), -t.amount) ? later : []
+    for (const r of used) refunds.splice(refunds.indexOf(r), 1)
+    return !used.length
+  })
+}
+
 export type Insight = { icon: string; text: string }
 
 /** A few plain-language facts about this month. */
-export function insights(txs: Tx[], today: string): Insight[] {
-  const cur = monthKey(today)
-  const month = txs.filter((t) => monthKey(t.date) === cur && t.amount < 0 && isSpending(t))
+export function insights(all: Tx[], today: string): Insight[] {
+  const txs = upTo(all, today)
+  const { now, thisMonth } = monthToDate(txs, today)
+  const month = withoutRefunded(thisMonth)
   const out: Insight[] = []
   if (!month.length) return out
   const biggest = month.reduce((a, b) => (b.amount < a.amount ? b : a))
@@ -321,8 +349,7 @@ export function insights(txs: Tx[], today: string): Insight[] {
     }
   }
   const day = Number(today.slice(8, 10))
-  const total = month.reduce((s, t) => s - t.amount, 0)
-  out.push({ icon: 'pace', text: `בממוצע ₪${fmt(Math.round(total / day))} ליום החודש` })
+  if (now > 0) out.push({ icon: 'pace', text: `בממוצע ₪${fmt(Math.round(now / day))} ליום החודש` })
   return out
 }
 
@@ -375,7 +402,8 @@ export function daySpread(days: number[]): number {
   return 31 - maxGap
 }
 
-export function findAlerts(txs: Tx[], today: string, threshold: number): Alert[] {
+export function findAlerts(all: Tx[], today: string, threshold: number): Alert[] {
+  const txs = upTo(all, today)
   const alerts: Alert[] = []
   const recent = txs.filter((t) => daysBetween(t.date, today) <= 45 && t.amount < 0 && isSpending(t))
 
@@ -385,10 +413,10 @@ export function findAlerts(txs: Tx[], today: string, threshold: number): Alert[]
     const k = `${t.merchant}|${t.amount}|${t.date}`
     seen.set(k, [...(seen.get(k) ?? []), t])
   }
-  for (const [k, all] of seen) {
+  for (const [k, same] of seen) {
     // Two coffees in one day are normal: when exact times are known, only charges within
     // 10 minutes of each other count, and tiny amounts never do.
-    const list = all.filter((t, i) => all.some((o, j) => j !== i && (t.time === null || o.time === null || Math.abs(t.time - o.time) <= 600_000)))
+    const list = same.filter((t, i) => same.some((o, j) => j !== i && (t.time === null || o.time === null || Math.abs(t.time - o.time) <= 600_000)))
     if (list.length > 1 && -list[0].amount >= 20) {
       const t = list[0]
       alerts.push({ id: `dup:${k}`, kind: 'duplicate', date: t.date, text: `חיוב כפול? ${list.length} חיובים של ₪${fmt(-t.amount)} ב-${displayName(t.description)} באותו יום` })
@@ -397,9 +425,10 @@ export function findAlerts(txs: Tx[], today: string, threshold: number): Alert[]
 
   // Large charge.
   for (const t of recent) {
-    // Rent and other big bills that come every month are expected, not alerts.
+    // Rent and other big bills that come every month are expected, not alerts. A similar charge
+    // a few days earlier doesn't count: that is a second purchase, not a monthly bill.
     const regular = txs.some(
-      (o) => o !== t && o.merchant === t.merchant && o.date < t.date && daysBetween(o.date, t.date) <= 70 && Math.abs(o.amount - t.amount) <= -t.amount * 0.15,
+      (o) => o.merchant === t.merchant && o.date < t.date && daysBetween(o.date, t.date) >= 25 && daysBetween(o.date, t.date) <= 70 && Math.abs(o.amount - t.amount) <= -t.amount * 0.15,
     )
     if (-t.amount >= threshold && daysBetween(t.date, today) <= 30 && !regular) {
       alerts.push({ id: `large:${t.id}`, kind: 'large', date: t.date, text: `חיוב גדול: ₪${fmt(-t.amount)} ב-${displayName(t.description)}` })

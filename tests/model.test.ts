@@ -1,7 +1,7 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
+import { normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
@@ -170,4 +170,64 @@ test('a user rule never turns a bank card bill into spending', () => {
   const bank = [ '10/03/2026', -2000, 'ישראכרט בע"מ - 1234', '', '', 'בנק', 'b1', '', '2026-03-11', 'bank-upload', '', 'ILS' ]
   const t = rowsToTxs([H, bank], new Map([[normalizeMerchant('ישראכרט בע"מ - 1234'), 'סופר ומכולת']]))[0]
   assert.equal(t.category, CARD_PAYMENT)
+})
+
+const parse = (...rows: unknown[][]) => rowsToTxs([H, ...rows], new Map())
+
+test('rows dated after today are not spent yet', () => {
+  const txs = parse(
+    row('05/03/2026', -100, 'רמי לוי'), row('06/03/2026', -30, 'קפה'),
+    row('25/03/2026', -2000, 'מקרר'), row('25/03/2026', -2000, 'מקרר', '', 'x2'), row('10/04/2026', -3000, 'מקרר'),
+  )
+  const m = monthToDate(txs, '2026-03-10')
+  assert.equal(m.now, 130)
+  assert.equal(m.thisMonth.length, 2)
+  assert.deepEqual(findAlerts(txs, '2026-03-10', 500), [])
+  const t = insights(txs, '2026-03-10').map((i) => i.text)
+  assert.ok(t[0].includes('רמי לוי'))
+  assert.ok(t[t.length - 1].includes('₪13 '))
+  assert.equal(monthlyTotals(upTo(txs, '2026-03-10'), '2026-03', 1)[0].total, 130)
+  // a row dated today does count
+  assert.equal(monthToDate(txs, '2026-03-25').now, 4130)
+})
+
+test('forecast on the last day of a month is what was spent', () => {
+  const txs = parse(row('10/01/2026', -100, 'a'), row('30/01/2026', -700, 'b'), row('10/02/2026', -50, 'c'))
+  assert.equal(forecast(txs, '2026-02-28'), 50)
+  assert.equal(forecast(txs, '2026-02-27'), 750)
+  assert.equal(forecast(parse(row('31/03/2026', -900, 'b'), row('02/04/2026', -80, 'c')), '2026-04-30'), 80)
+})
+
+test('forecast adds known future charges once', () => {
+  const txs = parse(
+    row('25/02/2026', -200, 'ספה'), row('26/02/2026', -300, 'רמי לוי'),
+    row('02/03/2026', -50, 'קפה'), row('25/03/2026', -200, 'ספה'), row('27/03/2026', -90, 'מקרר'),
+    row('25/04/2026', -200, 'ספה'),
+  )
+  // 50 spent + 290 known + 300 from last month (the sofa payment is replaced by the known one)
+  assert.equal(forecast(txs, '2026-03-10'), 640)
+  // no last month: the pace so far, but never less than what is already known
+  const only = parse(row('02/03/2026', -100, 'קפה'), row('25/03/2026', -1000, 'ספה'))
+  assert.equal(forecast(only, '2026-03-10'), 1100)
+})
+
+test('insights: a refunded purchase is not the biggest, and the average is net', () => {
+  const txs = parse(row('01/03/2026', -900, 'מקרר'), row('04/03/2026', 900, 'מקרר'), row('02/03/2026', -200, 'רמי לוי'), row('05/03/2026', 50, 'קפה'))
+  const t = insights(txs, '2026-03-10').map((i) => i.text)
+  assert.ok(t[0].includes('רמי לוי'))
+  assert.ok(t[t.length - 1].includes('₪15 '))
+  // refunded in two parts
+  const parts = parse(row('01/03/2026', -900, 'מקרר'), row('04/03/2026', 400, 'מקרר'), row('05/03/2026', 500, 'מקרר'), row('02/03/2026', -200, 'רמי לוי'))
+  assert.ok(insights(parts, '2026-03-10')[0].text.includes('רמי לוי'))
+  // a partial refund, or a refund that came before the purchase, does not hide it
+  const kept = parse(row('01/03/2026', 900, 'מקרר'), row('02/03/2026', -900, 'מקרר'), row('03/03/2026', 100, 'מקרר'), row('02/03/2026', -200, 'רמי לוי'))
+  assert.ok(insights(kept, '2026-03-10')[0].text.includes('מקרר'))
+  // everything refunded: nothing to say
+  assert.deepEqual(insights(parse(row('01/03/2026', -900, 'מקרר'), row('04/03/2026', 900, 'מקרר')), '2026-03-10'), [])
+})
+
+test('large alert: a similar charge two days earlier does not make it regular', () => {
+  const large = (...rows: unknown[][]) => findAlerts(parse(...rows), '2026-03-20', 500).filter((a) => a.kind === 'large').length
+  assert.equal(large(row('04/03/2026', -900, 'מקרר'), row('06/03/2026', -900, 'מקרר')), 2)
+  assert.equal(large(row('09/02/2026', -900, 'שכר דירה'), row('06/03/2026', -900, 'שכר דירה')), 0)
 })

@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, type Tx } from '../lib/model.ts'
-import { findRecurring } from '../lib/recurring.ts'
+import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Tx } from '../lib/model.ts'
+import { expectedCharges, findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
-import { Card, Icon, Money, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
+import { Card, Icon, Money, Total, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
 import { TxRow, TxSheet } from './Transactions.tsx'
 import { UpdateNow } from './UpdateNow.tsx'
 
@@ -32,9 +32,11 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     return m
   }, [txs, prevKey, day])
   const upcoming = useMemo(
-    () => findRecurring(txs, today).filter((r) => r.active && r.next > today && monthKey(r.next) === cur).sort((a, b) => (a.next < b.next ? -1 : 1)),
-    [txs, today, cur],
+    () => expectedCharges(findRecurring(txs, today), today),
+    [txs, today],
   )
+  const nextCharge = upcoming.find((r) => r.next >= today)
+  const late = upcoming.filter((r) => r.late)
   const upcomingTotal = upcoming.reduce((s, r) => s + r.amount, 0)
   const wrap = useMemo(() => lastMonthSummary(txs, today), [txs, today])
   const facts = useMemo(() => insights(txs, today), [txs, today])
@@ -42,7 +44,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const updated = since(lastRun)
   const max = Math.max(...cats.map((c) => c.total), 1)
   const budget = settings.budget
-  const pct = budget ? Math.min(mtd.now / budget, 1) : 0
+  const pct = budget ? Math.max(0, Math.min(mtd.now / budget, 1)) : 0
 
   return (
     <div class="stack">
@@ -75,8 +77,13 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
 
       <section class="card hero">
         <p class="eyebrow">הוצאתי ב{monthName(today.slice(0, 7))} עד היום</p>
-        <p class="hero-amount"><Money value={mtd.now} /></p>
-        {mtd.change !== null ? (
+        <p class="hero-amount"><Total value={mtd.now} /></p>
+        {mtd.now < 0 ? (
+          <p class="delta down">
+            הזיכויים החודש גדולים מההוצאות
+            <span class="delta-sub">בחודש שעבר עד אותו יום: <Total value={mtd.before} /></span>
+          </p>
+        ) : mtd.change !== null ? (
           <p class={`delta ${mtd.change > 0 ? 'up' : 'down'}`}>
             <bdi dir="ltr">{Math.abs(Math.round(mtd.change * 100))}%</bdi> {mtd.change > 0 ? 'יותר' : 'פחות'} מבאותו זמן בחודש שעבר
             <span class="delta-sub">בחודש שעבר עד אותו יום: <Money value={mtd.before} /></span>
@@ -96,7 +103,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           <div class="budget">
             <div class="bar"><div class={`fill ${mtd.now > budget ? 'over' : ''}`} style={{ inlineSize: `${pct * 100}%` }} /></div>
             <p class="muted small">
-              <Money value={mtd.now} /> מתוך תקציב של <Money value={budget} />
+              <Total value={mtd.now} /> מתוך תקציב של <Money value={budget} />
               {mtd.now <= budget ? <> · נשארו <Money value={budget - mtd.now} /></> : <> · חריגה של <Money value={mtd.now - budget} /></>}
             </p>
           </div>
@@ -114,7 +121,8 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           {upcoming.length > 0 && (
             <p class="muted small upcoming-note">
               עוד צפויים החודש {upcoming.length} חיובים קבועים, <Money value={Math.round(upcomingTotal)} /> בסך הכל
-              (הבא: <bdi>{upcoming[0].name}</bdi> ב-{shortDate(upcoming[0].next)}).{' '}
+              {nextCharge && <> (הבא: <bdi>{nextCharge.name}</bdi> ב-{shortDate(nextCharge.next)})</>}.{' '}
+              {late.map((r) => <><bdi>{r.name}</bdi> היה צפוי ב-{shortDate(r.next)}.{' '}</>)}
               <a href="#/recurring">לכל הקבועים</a>
             </p>
           )}
@@ -151,7 +159,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         <Card title="עסקאות אחרונות" class="area-recent" action={<a class="pill" href="#/tx">הכל</a>}>
           {txs.length === 0 && <p class="muted">אין עסקאות עדיין.</p>}
           <ul class="tx-list">
-            {txs.filter((t) => t.category !== CARD_PAYMENT).slice(0, 5).map((t) => <TxRow tx={t} cats={settings.categories} onClick={() => setOpen(t)} />)}
+            {upTo(txs, today).filter((t) => t.category !== CARD_PAYMENT).slice(0, 5).map((t) => <TxRow tx={t} cats={settings.categories} onClick={() => setOpen(t)} />)}
           </ul>
         </Card>
       </div>
