@@ -1,10 +1,10 @@
-## עכשיו (03:02)
-רץ: סיווג, אופליין, מה חדש
-נכנסו: 11 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: תקציב לכל קטגוריה
-![](https://raw.githubusercontent.com/bogoch/finance-app/claude/night-shift-2026-12-22/.night-shift/reports/2026-12-22/13/after-home.jpg)
-בריאות: טסטים 111/111 · build עובר
-הבא בתור: מה חדש מאז שפתחת, "זה לא מנוי", פריסה למחשב
+## עכשיו (03:04)
+רץ: סיווג, אופליין, מחשב
+נכנסו: 12 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: "מאז שלשום נוספו 5 עסקאות" במסך הבית
+![](https://raw.githubusercontent.com/bogoch/finance-app/claude/night-shift-2026-12-22/.night-shift/reports/2026-12-22/14/after-390.jpg)
+בריאות: טסטים 116/116 · build עובר
+הבא בתור: משתמש מדומה, סקירה של כל הלילה, דוח בוקר
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית `stop`
 
 ---
@@ -24,3 +24,4 @@
 - #19 · opus · shipped after 3 fix rounds (forecast missed bank charges, late and last-day charges) · c02e737 · 02:59
 - #11 · sonnet→opus · shipped after 1 fix round (upload errors lost or in English) · first load 53→36 kB · 03:01
 - #13 · opus · shipped after a small fix (44px button, delete says the budget goes too) · 03:02
+- #14 · opus · shipped, review clean (2 nits applied) · 03:04
