@@ -6,12 +6,13 @@ import { Transactions } from './screens/Transactions.tsx'
 import { Months } from './screens/Months.tsx'
 import { SettingsScreen } from './screens/Settings.tsx'
 import { Recurring } from './screens/Recurring.tsx'
+import { Forward } from './screens/Forward.tsx'
 import { Icon } from './ui.tsx'
 
-type Route = 'home' | 'tx' | 'months' | 'recurring' | 'settings'
+type Route = 'home' | 'tx' | 'months' | 'recurring' | 'forward' | 'settings'
 const routeFromHash = (): Route => {
   const h = location.hash.replace('#/', '')
-  return (['tx', 'months', 'recurring', 'settings'] as const).includes(h as any) ? (h as Route) : 'home'
+  return (['tx', 'months', 'recurring', 'forward', 'settings'] as const).includes(h as any) ? (h as Route) : 'home'
 }
 
 export type Ctx = {
@@ -189,7 +190,7 @@ export function App() {
   return (
     <div class="shell">
       <header class="topbar">
-        <h1>{{ home: 'הכסף שלי', tx: 'עסקאות', months: 'השוואה בין חודשים', recurring: 'חיובים קבועים', settings: 'הגדרות' }[route]}</h1>
+        <h1>{{ home: 'הכסף שלי', tx: 'עסקאות', months: 'השוואה בין חודשים', recurring: 'חיובים קבועים', forward: 'הכסף הפנוי', settings: 'הגדרות' }[route]}</h1>
         <span class="top-actions">
           <button class="icon-btn" aria-label={hidden ? 'הצגת סכומים' : 'הסתרת סכומים'} aria-pressed={hidden} onClick={toggleHidden}>
             <Icon name={hidden ? 'eyeoff' : 'eye'} />
@@ -222,7 +223,7 @@ export function App() {
             ['settings', 'הגדרות', 'gear'],
           ] as const
         ).map(([r, label, icon]) => (
-          <a href={r === 'home' ? '#/' : `#/${r}`} class={route === r ? 'active' : ''} aria-current={route === r ? 'page' : undefined}>
+          <a href={r === 'home' ? '#/' : `#/${r}`} class={route === r || (r === 'recurring' && route === 'forward') ? 'active' : ''} aria-current={route === r ? 'page' : undefined}>
             <Icon name={icon} />
             <span>{label}</span>
           </a>
@@ -238,6 +239,7 @@ function Screen({ route, ctx, txQuery, txMonth }: { route: Route; ctx: Ctx; txQu
   if (route === 'tx') return <Transactions ctx={ctx} txs={txs} initialCategory={txQuery} initialMonth={txMonth} />
   if (route === 'months') return <Months txs={txs} ctx={ctx} />
   if (route === 'recurring') return <Recurring txs={txs} cats={ctx.data.settings.categories} />
+  if (route === 'forward') return <Forward txs={txs} budget={ctx.data.settings.budget} />
   if (route === 'settings') return <SettingsScreen ctx={ctx} txs={txs} />
   return <Home ctx={ctx} txs={txs} />
 }

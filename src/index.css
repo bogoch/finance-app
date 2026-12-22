@@ -345,3 +345,72 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible) { outline: none; }
 .token-input { font-family: ui-monospace, monospace; }
 ol.steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; }
 .app-version { text-align: center; margin: 8px 0 0; }
+
+/* Forward view ("קדימה"): free money in the next six months.
+   Ink steps for what is taken (darker = harder to change), the accent only for what is free. */
+.fw, .fw-tabs {
+  --fw-fixed: color-mix(in srgb, var(--text) 84%, var(--surface));
+  --fw-installments: color-mix(in srgb, var(--text) 56%, var(--surface));
+  --fw-flexible: color-mix(in srgb, var(--text) 34%, var(--surface));
+  --fw-free: var(--brand);
+  --fw-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fw-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-2); inline-size: 100%; max-inline-size: 360px; margin-inline: auto; }
+.fw-tabs a { display: grid; place-items: center; min-block-size: 44px; border-radius: 10px; color: var(--text-2); text-decoration: none; }
+.fw-tabs a[aria-current] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow); }
+.fw-link { color: var(--brand); }
+.fw-card { padding: 20px; }
+.fw-head .money { font-variant-numeric: normal; }
+.fw-sub { color: var(--text-2); font-size: 0.95rem; }
+.fw-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: 0.8rem; font-weight: 600; }
+.fw-chart { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 16px -6px 12px; }
+.fw-col { display: flex; flex-direction: column; min-inline-size: 0; padding: 8px 0 0; border: 0; border-radius: 10px; background: none; cursor: pointer; }
+.fw-plot { position: relative; display: block; inline-size: 24px; block-size: 160px; margin-inline: auto; }
+.fw-seg { position: absolute; inset-inline: 0; border-block-start: 2px solid var(--surface); background-clip: padding-box; transition: block-size 0.25s var(--fw-ease), inset-block-end 0.25s var(--fw-ease); }
+.fw-seg.some { min-block-size: 4px; }
+.fw-seg:not(.some) { border: 0; }
+.fw-seg.top { border-block-start: 0; border-radius: 4px 4px 0 0; }
+.fw-seg.fixed, .fw-key.fixed { background-color: var(--fw-fixed); }
+.fw-seg.installments, .fw-key.installments { background-color: var(--fw-installments); }
+.fw-seg.flexible, .fw-key.flexible { background-color: var(--fw-flexible); }
+.fw-seg.free, .fw-key.free { background-color: var(--fw-free); }
+.fw-month { display: grid; place-items: center; min-block-size: 32px; margin-block-start: 4px; font-size: 0.75rem; color: var(--text-2); border-block-start: 1px solid var(--line); white-space: nowrap; }
+.fw-col[aria-pressed='true'] .fw-month { color: var(--text); font-weight: 600; border-block-start: 2px solid var(--text); }
+.fw-limit { position: absolute; inset-inline: 6px; inset-block-start: 8px; block-size: 160px; pointer-events: none; }
+.fw-limit i { position: absolute; inset-inline: 0; border-block-start: 1.5px dashed var(--text-2); }
+.fw-parts { margin: 0; font-size: 0.95rem; }
+.fw-parts > div { display: flex; justify-content: space-between; gap: 12px; padding-block: 4px; }
+.fw-parts dt { display: flex; align-items: center; gap: 8px; }
+.fw-parts dd { margin: 0; }
+.fw-parts .fw-total { margin-block-start: 4px; padding-block-start: 8px; border-block-start: 1px solid var(--line); font-weight: 600; }
+.fw-key { flex: none; inline-size: 12px; block-size: 12px; border-radius: 3px; }
+.fw-key.limit { block-size: 0; border-radius: 0; border-block-start: 1.5px dashed var(--text-2); }
+.fw-frees { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.fw-frees li { overflow-wrap: anywhere; }
+.fw-list { margin-block-start: 8px; }
+.fw-row { display: flex; align-items: center; gap: 12px; inline-size: 100%; min-block-size: 52px; padding: 8px 0; background: none; border: 0; text-align: start; cursor: pointer; }
+.fw-row .rec-name, .fw-plan .rec-main { flex: 1; min-inline-size: 0; }
+.fw-row .rec-name, .fw-row .money { transition: opacity 0.15s; }
+.fw-row .rec-name bdi, .fw-plan .rec-name bdi { min-inline-size: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.fw-switch { flex: none; inline-size: 40px; block-size: 24px; padding: 3px; border-radius: 999px; background: var(--fw-installments); transition: background-color 0.15s; }
+.fw-switch i { display: block; inline-size: 18px; block-size: 18px; border-radius: 50%; background: var(--surface); transition: transform 0.2s var(--fw-ease); }
+.fw-row[aria-checked='true'] .fw-switch { background: var(--brand); }
+.fw-row[aria-checked='true'] .fw-switch i { transform: translateX(-16px); }
+.fw-row[aria-checked='false'] .rec-name { opacity: 0.6; text-decoration: line-through; }
+.fw-row[aria-checked='false'] .money { opacity: 0.6; }
+.fw-row:active .fw-switch { transform: scale(0.96); }
+.fw-plan { display: flex; align-items: center; gap: 12px; padding-block: 10px; }
+.fw-sim { position: sticky; inset-block-end: calc(70px + env(safe-area-inset-bottom)); opacity: 0; transform: translateY(8px); transition: opacity 0.2s var(--fw-ease), transform 0.2s var(--fw-ease); }
+.fw-sim.on { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block-start: 8px; padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 4px 16px rgb(0 0 0 / 14%); opacity: 1; transform: none; }
+.fw-sim p { display: flex; flex-direction: column; min-inline-size: 0; }
+.fw-scroll { overflow-x: auto; }
+.fw-how { margin-block: -8px; }
+.fw-how summary { min-block-size: 44px; display: list-item; align-content: center; cursor: pointer; font-weight: 600; }
+.fw-how ul { margin: 0 0 12px; padding-inline-start: 18px; display: grid; gap: 4px; }
+.fw-table { font-size: 0.8rem; }
+.fw-table tbody th { font-size: inherit; }
+@media (max-width: 359px) { .fw-chart { margin-inline: -14px; } .fw-month { font-size: 0.6875rem; } }
+@media (min-width: 1000px) {
+  .fw-main { position: sticky; inset-block-start: 72px; }
+  .fw-sim { inset-block-end: 88px; }
+}

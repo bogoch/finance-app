@@ -6,6 +6,7 @@ import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
 import { Card, Icon, Money, Total, catColor, monthName, shortDate, since, todayIso } from '../ui.tsx'
 import { TxRow, TxSheet } from './Transactions.tsx'
+import { ForwardFact } from './Forward.tsx'
 import { UpdateNow } from './UpdateNow.tsx'
 
 export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
@@ -152,6 +153,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
               {facts.map((f) => (
                 <li><span class="ins-icon"><Icon name={f.icon} size={18} /></span><span>{f.text}</span></li>
               ))}
+              <ForwardFact txs={txs} today={today} />
             </ul>
           </Card>
         )}

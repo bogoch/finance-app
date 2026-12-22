@@ -2,6 +2,7 @@ import { useMemo, useState } from 'preact/hooks'
 import type { Tx } from '../lib/model.ts'
 import { expectedCharges, findInstallments, findRecurring, type Recurring as Rec } from '../lib/recurring.ts'
 import { Card, Money, Sheet, catColor, monthName, shortDate, todayIso } from '../ui.tsx'
+import { NowAhead } from './Forward.tsx'
 
 export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
   const today = todayIso()
@@ -17,6 +18,7 @@ export function Recurring({ txs, cats }: { txs: Tx[]; cats: string[] }) {
 
   return (
     <div class="stack">
+      <NowAhead />
       <section class="card hero">
         <p class="eyebrow">חיובים קבועים בכל חודש</p>
         <p class="hero-amount"><Money value={Math.round(monthly)} /></p>
