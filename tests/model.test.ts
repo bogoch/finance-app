@@ -361,6 +361,16 @@ test('explainChange: a bank charge is not a saving while the bank file does not 
   assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')])[0].kind, 'gone')
 })
 
+test('explainChange: a monthly bank charge follows the bank file, not today', () => {
+  const bank = (date: string, amount: number, desc: string) => { const r = row(date, amount, desc); r[9] = 'bank-upload'; return r }
+  const base = [row('01/04/2026', -100, 'קפה'), row('01/03/2026', -100, 'קפה'), ...['01', '02', '03'].map((m) => bank(`10/${m}/2026`, -3000, 'שכר דירה'))]
+  // the file ends before the 10th: no claim, however late in the month it is
+  assert.deepEqual(brief([...base, bank('31/03/2026', -10, 'עמלה')], '2026-04-29'), [['שכר דירה', -3000, 'nodata']])
+  // the file ends a few days after the 10th: it may still come, so it isn't called a saving
+  assert.equal(why([...base, bank('15/04/2026', -10, 'עמלה')], '2026-04-29')[0].kind, 'pending')
+  assert.equal(why([...base, bank('28/04/2026', -10, 'עמלה')], '2026-04-29')[0].kind, 'gone')
+})
+
 test('explainChange: a bank charge is not called new when last month has no bank file', () => {
   const bank = (date: string, amount: number, desc: string) => { const r = row(date, amount, desc); r[9] = 'bank-upload'; return r }
   const base = [row('01/04/2026', -100, 'קפה'), row('01/03/2026', -100, 'קפה'), bank('10/04/2026', -3000, 'שכר דירה')]

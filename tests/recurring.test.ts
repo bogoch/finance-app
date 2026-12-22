@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { daySpread, rowsToTxs } from '../src/lib/model.ts'
-import { expectedCharges, findInstallments, findRecurring } from '../src/lib/recurring.ts'
+import { bankAsOf, expectedCharges, findInstallments, findRecurring } from '../src/lib/recurring.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
 let n = 0
@@ -178,4 +178,55 @@ test('a charge stays late for the full 10 days after a 31-day month', () => {
 test('installments: a second plan one payment ahead does not hide a plan that is on time', () => {
   const two = plans('2026-12-22', r('05/12/2026', -100, 'ספה', 'תשלום 4 מתוך 10'), r('20/12/2026', -100, 'ספה', 'תשלום 5 מתוך 10'))
   assert.deepEqual(two.map((x) => x.paid).sort(), [4, 5])
+})
+
+// Bank rows only arrive with a monthly file, so bank charges are judged as of the newest bank row.
+const b = (date: string, amount: number, desc: string) => { const x = r(date, amount, desc); x[5] = 'בנק'; x[9] = 'bank-upload'; return x }
+const rent = () => [b('01/08/2026', -3000, 'שכר דירה'), b('01/09/2026', -3000, 'שכר דירה'), b('01/10/2026', -3000, 'שכר דירה')]
+const find = (today: string, name: string, ...rows: unknown[][]) =>
+  findRecurring(rowsToTxs([H, ...rows], new Map()), today).find((x) => x.name === name)!
+
+test('bank charges stay active while the bank file is old, cards do not', () => {
+  const rows = [...rent(), b('20/10/2026', -10, 'עמלה'), r('01/09/2026', -30, 'GYM'), r('01/10/2026', -30, 'GYM'), r('20/12/2026', -9, 'קפה')]
+  const x = find('2026-12-22', 'שכר דירה', ...rows)
+  assert.deepEqual([x.active, x.late, x.unknown, x.next], [true, false, false, '2027-01-01'])
+  const gym = find('2026-12-22', 'GYM', ...rows)
+  assert.deepEqual([gym.active, gym.unknown], [false, false])
+})
+
+test('a bank charge that stopped inside the bank file is stopped', () => {
+  const x = find('2026-12-22', 'שכר דירה', ...rent(), b('20/11/2026', -10, 'עמלה'))
+  assert.deepEqual([x.active, x.late, x.unknown], [false, false, false])
+})
+
+test('with a bank file older than 100 days nothing is claimed about its charges', () => {
+  const rows = [...rent(), b('20/10/2026', -10, 'עמלה')]
+  assert.equal(find('2027-01-28', 'שכר דירה', ...rows).active, true) // 100 days
+  const x = find('2027-01-29', 'שכר דירה', ...rows)
+  assert.deepEqual([x.active, x.late, x.unknown], [false, false, true])
+  assert.deepEqual(expected('2027-01-29', ...rows), [])
+  // it had already stopped in the data we do have: still "stopped"
+  const old = find('2027-03-20', 'שכר דירה', ...rent(), b('20/11/2026', -10, 'עמלה'))
+  assert.deepEqual([old.active, old.unknown], [false, false])
+})
+
+test('a bank charge is expected later this month, and late only when the bank file passed its date', () => {
+  const water = [b('25/09/2026', -80, 'מים'), b('25/10/2026', -80, 'מים')]
+  assert.deepEqual(expected('2026-12-22', ...water, r('21/12/2026', -9, 'קפה')), [['מים', '2026-12-25', false]])
+  // its date passed and the file doesn't reach it: probably charged already, so neither late nor still to come
+  assert.deepEqual(expected('2026-12-27', ...water, r('26/12/2026', -9, 'קפה')), [])
+  assert.deepEqual(expected('2026-11-28', ...water, b('25/11/2026', -9, 'עמלה')), [])
+  // the file passed its date without it
+  assert.deepEqual(expected('2026-11-28', ...water, b('27/11/2026', -9, 'עמלה')), [['מים', '2026-11-25', true]])
+})
+
+test('a bill that moved from the bank to a card is judged by the card', () => {
+  const x = find('2026-12-22', 'חשמל', b('05/08/2026', -200, 'חשמל'), b('05/09/2026', -200, 'חשמל'), r('05/10/2026', -200, 'חשמל'), b('06/10/2026', -9, 'עמלה'))
+  assert.deepEqual([x.active, x.unknown], [false, false])
+})
+
+test('bankAsOf: newest bank row that already happened', () => {
+  const at = (...rows: unknown[][]) => bankAsOf(rowsToTxs([H, ...rows], new Map()), '2026-12-22')
+  assert.equal(at(b('01/12/2026', -5, 'א'), b('30/12/2026', -5, 'א'), r('20/12/2026', -5, 'ב')), '2026-12-01')
+  assert.equal(at(r('20/12/2026', -5, 'ב')), null)
 })
