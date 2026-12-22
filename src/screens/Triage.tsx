@@ -47,6 +47,7 @@ export function TriageRun({ items, txs, ctx, onClose }: { items: TriageItem[]; t
   }
 
   const goBack = () => {
+    ctx.toast(null)
     const prev = now.current.items[now.current.at - 1]
     if (!prev) return
     const { key, before } = prev
@@ -94,7 +95,7 @@ export function TriageRun({ items, txs, ctx, onClose }: { items: TriageItem[]; t
         <p class="sheet-amount"><Money value={item.total} /></p>
         <p class="muted small">{charges(item.count)} · {item.count > 1 ? 'אחרון: ' : ''}{dayLabel(item.last, todayIso())}</p>
       </div>
-      <p class="small triage-note" role="status">{note || (s.failed.has(item.key) ? 'הסיווג לא נשמר בפעם הקודמת. נסה שוב.' : '')}</p>
+      <p class="small triage-note" role="status">{note || (s.failed.has(item.key) ? 'הסיווג לא נשמר בפעם הקודמת. נסה שוב.' : 'הבחירה חלה על כל החיובים שם, גם בחודשים אחרים.')}</p>
       <div class="chips">
         {[...(suggestion ? [suggestion] : []), ...options, OTHER].map((c) => (
           <button
@@ -110,7 +111,7 @@ export function TriageRun({ items, txs, ctx, onClose }: { items: TriageItem[]; t
         ))}
       </div>
       <div class="triage-nav">
-        <button class="btn" disabled={!s.at} onClick={goBack}>חזרה</button>
+        <button class="btn" disabled={!s.at} onClick={(e) => { if (e.detail < 2) goBack() }}>חזרה</button>
         <button class="btn" onClick={(e) => { if (e.detail < 2) { setNote(''); update(skip) } }}>דילוג</button>
       </div>
     </div>
@@ -132,7 +133,7 @@ function Summary({ s, saving, onBack, onClose }: { s: Triage; saving: boolean; o
         <p class="small triage-note">{saving && 'שומר...'}</p>
       </div>
       <div class="triage-nav">
-        <button class="btn" onClick={onBack}>חזרה</button>
+        <button class="btn" onClick={(e) => { if (e.detail < 2) onBack() }}>חזרה</button>
         <button class="btn primary" ref={done} onClick={(e) => { if (e.detail < 2) onClose() }}>סיום</button>
       </div>
     </div>
