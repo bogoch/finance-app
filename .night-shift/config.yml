@@ -1,7 +1,7 @@
-# Seeded by /new-project; /night-shift asks to confirm these before each night.
-mode: main                # merge_mode main: push to main deploys to Pages
+# Last confirmed by Yonatan: 2026-12-22
+mode: nightly             # one night branch, one PR in the morning; nothing goes live
 focus: [all]
-end_time: until-stopped
+end_time: until-stopped   # report ready by 05:00 (2026-12-22)
 timezone: Asia/Jerusalem
 notify: on-trouble
 verify: ["npm test", "npm run build"]
@@ -15,5 +15,6 @@ never_touch:
   - "OAuth client id, sign-in flow, token handling"
   - "sheet structure (tab names, columns) and any code that deletes rows, rules or settings"
   - "any financial data, sheet id or token in the repo (it is public)"
+  - "PR 3 (redesign) and its branch: waiting for Yonatan"
 wishes: ""
 max_tasks: 40
