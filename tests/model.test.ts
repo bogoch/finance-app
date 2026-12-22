@@ -1,7 +1,7 @@
 // Synthetic data only. Never put real transactions in this repo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { explainChange, normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey, quietAccounts, quietLines, companyOf, bankFreshness, type Tx } from '../src/lib/model.ts'
+import { explainChange, normalizeMerchant, rowsToTxs, monthToDate, findAlerts, displayName, cumulative, forecast, monthlyFlow, insights, lastMonthSummary, byCategory, monthlyTotals, upTo, CARD_PAYMENT, INCOME, OTHER, ruleKey, parseRuleKey, quietAccounts, quietLines, companyOf, bankFreshness, type Tx, categoryLines } from '../src/lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 
 import { expectedCharges, findRecurring } from '../src/lib/recurring.ts'
@@ -96,6 +96,17 @@ test('bank sheet: header detection, card payments and income excluded from spend
   assert.equal(cat['ישראכרט בע"מ - 1234'], CARD_PAYMENT)
   assert.equal(cat['ביטוח לאומי'], INCOME)
   assert.deepEqual(byCategory(txs).map((c) => c.total), [50])
+})
+
+test('categories with a budget are measured against it, also with no spending or only refunds', () => {
+  const txs = rowsToTxs([H,
+    row('01/01/2026', -500.4, 'קפה'), row('02/01/2026', -360, 'קפה'), row('02/01/2026', -90, 'שופרסל'),
+    row('03/01/2026', -800.4, 'דלק'), row('03/01/2026', 50, 'מכבי'),
+  ], new Map())
+  assert.deepEqual(categoryLines(txs), { budgeted: [], rest: byCategory(txs) })
+  const { budgeted, rest } = categoryLines(txs, { 'אוכל בחוץ': 800, 'בריאות': 100, 'ביטוחים': 300, 'רכב ותחבורה': 800 })
+  assert.deepEqual(budgeted.map((c) => [c.category, Math.round(c.spent), c.over]), [['אוכל בחוץ', 860, 60], ['רכב ותחבורה', 800, 0], ['ביטוחים', 0, 0], ['בריאות', -50, 0]])
+  assert.deepEqual(rest.map((c) => c.category), ['סופר ומכולת'])
 })
 
 test('keyword matching: Latin words must start a word, Hebrew matches inside', () => {
