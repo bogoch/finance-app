@@ -25,14 +25,14 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     () => ({ now: cumulative(txs, cur, day), prev: cumulative(txs, prevKey, daysInMonth(prevKey)) }),
     [txs, cur, day, prevKey],
   )
-  const projected = useMemo(() => forecast(txs, today), [txs, today])
+  const recurring = useMemo(() => findRecurring(txs, today), [txs, today])
+  const upcoming = useMemo(() => expectedCharges(recurring, today), [recurring, today])
+  const projected = useMemo(() => forecast(txs, today, upcoming), [txs, today, upcoming])
   const prevCats = useMemo(() => {
     const m = new Map<string, number>()
     for (const c of byCategory(txs.filter((t) => monthKey(t.date) === prevKey && Number(t.date.slice(8, 10)) <= day))) m.set(c.category, c.total)
     return m
   }, [txs, prevKey, day])
-  const recurring = useMemo(() => findRecurring(txs, today), [txs, today])
-  const upcoming = useMemo(() => expectedCharges(recurring, today), [recurring, today])
   const drivers = useMemo(
     () => explainChange(txs, today, new Set(recurring.filter((r) => r.active).map((r) => r.merchant))),
     [txs, today, recurring],
