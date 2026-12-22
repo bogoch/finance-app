@@ -453,6 +453,59 @@ export const daysBetween = (a: string, b: string) => Math.abs(Date.parse(a) - Da
 
 export const INSTALLMENT = /תשלום\s*(\d+)\s*מתוך\s*(\d+)/
 
+export const COMPANIES: Record<string, string> = { visaCal: 'כאל', isracard: 'ישראכרט', max: 'מקס', amex: 'אמריקן אקספרס', otsarHahayal: 'אוצר החייל' }
+
+/** The scraper's company id (visaCal, isracard...), which ends the row's hash. Empty when unknown. */
+export const companyOf = (t: Tx): string => t.id.match(/_([a-zA-Z]+)_\d+$/)?.[1] ?? ''
+
+export type QuietCard = { account: string; company: string; days: number }
+
+/**
+ * Cards that went quiet while the scraper keeps running, maybe because their login fails.
+ * The sheet has no per-card status, so this is a guess from how often each card is usually used.
+ */
+export function quietAccounts(txs: Tx[], today: string, lastRun: string | null): QuietCard[] {
+  // A scraper that didn't run lately is reported on its own.
+  if (!lastRun || daysBetween(lastRun.slice(0, 10), today) > 1) return []
+  const cards = new Map<string, string[]>()
+  const companies = new Map<string, string>()
+  for (const t of upTo(txs, today)) {
+    // Later installments are listed in advance, so they don't show the card was reached that day.
+    if (t.source !== 'card' || !t.account || Number(t.memo.match(INSTALLMENT)?.[1] ?? 1) > 1) continue
+    cards.set(t.account, [...(cards.get(t.account) ?? []), t.date])
+    if (companyOf(t)) companies.set(t.account, companyOf(t))
+  }
+  const quiet: QuietCard[] = []
+  const seen: QuietCard[] = []
+  for (const [account, dates] of cards) {
+    const active = [...new Set(dates)].sort()
+    const last = active[active.length - 1]
+    const card = { account, company: companies.get(account) ?? '', days: daysBetween(last, today) }
+    seen.push(card)
+    if (dates.length < 8 || daysBetween(active[0], last) < 30) continue
+    const gaps = active.slice(1).map((d, i) => daysBetween(active[i], d)).sort((a, b) => a - b)
+    const usual = gaps[Math.ceil(gaps.length * 0.9) - 1]
+    // Silent for more than 120 days: the card was probably closed.
+    if (card.days > Math.max(10, 3 * usual) && card.days <= 120) quiet.push(card)
+  }
+  // One login serves all of a company's cards: if a newer one isn't quiet, this one is just unused or replaced.
+  const loginWorks = (q: QuietCard) => q.company !== '' && seen.some((c) => c.company === q.company && c.days < q.days && !quiet.includes(c))
+  return quiet.filter((q) => !loginWorks(q)).sort((a, b) => a.account.localeCompare(b.account))
+}
+
+/** One entry per line to show: several quiet cards of one company become one entry, with the latest activity. */
+export function quietLines(cards: QuietCard[]): { name: string; whole: boolean; days: number }[] {
+  const lines = new Map<string, { name: string; whole: boolean; days: number }>()
+  for (const c of cards) {
+    const company = COMPANIES[c.company]
+    const same = company ? cards.filter((o) => o.company === c.company) : [c]
+    const whole = same.length > 1
+    const name = whole ? company : c.account
+    lines.set(name, { name, whole, days: Math.min(...same.map((o) => o.days)) })
+  }
+  return [...lines.values()]
+}
+
 /** b is the payment right after a in the same installment plan. */
 function isNextPayment(a: Tx, b: Tx): boolean {
   const x = a.memo.match(INSTALLMENT)

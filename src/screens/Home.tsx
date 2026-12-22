@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, explainChange, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Driver, type Tx } from '../lib/model.ts'
+import { CARD_PAYMENT, addMonths, byCategory, cumulative, daysInMonth, explainChange, findAlerts, forecast, insights, lastMonthSummary, monthKey, monthToDate, upTo, type Driver, type Tx, quietAccounts, quietLines } from '../lib/model.ts'
 import { expectedCharges, findRecurring } from '../lib/recurring.ts'
 import { PaceChart } from './PaceChart.tsx'
 import { dismiss } from '../lib/store.ts'
@@ -44,6 +44,12 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const facts = useMemo(() => insights(txs, today), [txs, today])
   const [open, setOpen] = useState<Tx | null>(null)
   const updated = since(lastRun)
+  const quiet = updated.stale ? [] : quietLines(quietAccounts(txs, today, lastRun))
+  const showAccounts = (e: Event) => {
+    e.preventDefault()
+    ctx.go('settings')
+    setTimeout(() => document.getElementById('accounts')?.scrollIntoView({ behavior: 'smooth' }), 100)
+  }
   const max = Math.max(...cats.map((c) => c.total), 1)
   const budget = settings.budget
   const pct = budget ? Math.max(0, Math.min(mtd.now / budget, 1)) : 0
@@ -197,6 +203,17 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         {updated.stale && <Icon name="alert" size={16} />} עודכן לאחרונה: {updated.text}
         {updated.stale && ' · ייתכן שהסריקה האוטומטית תקועה'}
       </p>
+      {quiet.length > 0 && (
+        <p class="quiet-note">
+          <a href="#/settings" onClick={showAccounts}>
+            {quiet.map((q) => (
+              <span key={q.name}>
+                {q.whole ? 'כל כרטיסי' : 'כרטיס'} <bdi>{q.name}</bdi>: אין עסקאות כבר {q.days} יום. אולי הסריקה {q.whole ? 'שלהם' : 'שלו'} נתקעה.
+              </span>
+            ))}
+          </a>
+        </p>
+      )}
       <UpdateNow ctx={ctx} />
     </div>
   )

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'preact/hooks'
 import { readSheet } from 'read-excel-file/browser'
 import type { Ctx } from '../App.tsx'
-import { OTHER, displayName, spend, upTo, parseRuleKey, type Settings, type Tx } from '../lib/model.ts'
+import { COMPANIES, OTHER, companyOf, displayName, quietAccounts, spend, upTo, parseRuleKey, type Settings, type Tx } from '../lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
-import { Card, Icon, Total, catColor, todayIso } from '../ui.tsx'
+import { Card, Icon, Total, catColor, since, todayIso } from '../ui.tsx'
 import { getGhToken, setGhToken, testToken } from '../lib/github.ts'
 
 export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
@@ -45,7 +45,7 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     <div class="stack settings">
       {msg && <p class="toast" role="status">{msg}</p>}
       <InstallCard />
-      <AccountsCard txs={txs} />
+      <AccountsCard txs={txs} lastRun={ctx.data.lastRun} />
       <GitHubCard />
 
       <div class="grid-2">
@@ -150,15 +150,14 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   )
 }
 
-const COMPANIES: Record<string, string> = { visaCal: 'כאל', isracard: 'ישראכרט', max: 'מקס', amex: 'אמריקן אקספרס', otsarHahayal: 'אוצר החייל' }
-
 /** Which accounts send data and when each last had a transaction, so a stuck card is noticed. */
-function AccountsCard({ txs }: { txs: Tx[] }) {
+function AccountsCard({ txs, lastRun }: { txs: Tx[]; lastRun: string | null }) {
   const today = todayIso()
+  const quiet = new Set(since(lastRun).stale ? [] : quietAccounts(txs, today, lastRun).map((q) => q.account))
   const map = new Map<string, { count: number; last: string; company: string }>()
   for (const t of txs) {
     const key = t.account || '?'
-    const company = t.source === 'bank' ? 'בנק (קובץ)' : COMPANIES[t.id.match(/_([a-zA-Z]+)_\d+$/)?.[1] ?? ''] ?? ''
+    const company = t.source === 'bank' ? 'בנק (קובץ)' : COMPANIES[companyOf(t)] ?? ''
     const cur = map.get(key)
     if (!cur) map.set(key, { count: 1, last: t.date, company })
     else {
@@ -170,23 +169,25 @@ function AccountsCard({ txs }: { txs: Tx[] }) {
   const rows = [...map].sort((a, b) => b[1].count - a[1].count)
   if (!rows.length) return null
   return (
-    <Card title="מצב החשבונות">
-      <ul class="acc-list">
-        {rows.map(([acc, r]) => {
-          const age = Math.round((Date.parse(today) - Date.parse(r.last)) / 86400000)
-          const stale = acc !== 'בנק' && age > 14
-          return (
-            <li>
-              <span class="acc-name">{acc === 'בנק' ? 'בנק' : `כרטיס ${acc}`}{r.company && <span class="muted small"> · {r.company}</span>}</span>
-              <span class={`acc-meta ${stale ? 'warn' : ''}`}>
-                {stale && <Icon name="alert" size={14} />} {r.count} עסקאות · אחרונה {age <= 0 ? 'היום' : age === 1 ? 'אתמול' : `לפני ${age} ימים`}
-              </span>
-            </li>
-          )
-        })}
-      </ul>
-      <p class="muted small">כרטיס שלא הייתה בו עסקה יותר משבועיים מסומן, למקרה שהסריקה שלו נתקעה.</p>
-    </Card>
+    <div id="accounts">
+      <Card title="מצב החשבונות">
+        <ul class="acc-list">
+          {rows.map(([acc, r]) => {
+            const age = Math.round((Date.parse(today) - Date.parse(r.last)) / 86400000)
+            const stale = quiet.has(acc)
+            return (
+              <li>
+                <span class="acc-name">{acc === 'בנק' ? 'בנק' : `כרטיס ${acc}`}{r.company && <span class="muted small"> · {r.company}</span>}</span>
+                <span class={`acc-meta ${stale ? 'warn' : ''}`}>
+                  {stale && <Icon name="alert" size={14} />} {r.count} עסקאות · אחרונה {age <= 0 ? 'היום' : age === 1 ? 'אתמול' : `לפני ${age} ימים`}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+        <p class="muted small">כרטיס שאין בו עסקאות הרבה יותר זמן מהרגיל אצלו (יותר מ-10 ימים) מסומן, למקרה שהסריקה שלו נתקעה.</p>
+      </Card>
+    </div>
   )
 }
 
