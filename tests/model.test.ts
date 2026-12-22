@@ -523,3 +523,19 @@ test('alerts point at the transaction they are about', () => {
   assert.equal(by.large.txId, 'o1')
   assert.equal(by.duplicate.txId, txs.find((t) => t.description === 'קפה')!.id)
 })
+
+test('built-in merchant names: common chains, and names that contain a word of another category', () => {
+  const cat = (desc: string) => rowsToTxs([H, row('01/12/2026', -50, desc)], new Map())[0].category
+  assert.equal(cat('AM:PM תל אביב'), 'סופר ומכולת')
+  assert.equal(cat('ארומה אספרסו בר'), 'אוכל בחוץ')
+  assert.equal(cat('רמי לוי שיווק השקמה'), 'סופר ומכולת')
+  assert.equal(cat('רמי לוי תקשורת'), 'מנויים')
+  assert.equal(cat('סופרגז חברה להפצת גז'), 'דיור וחשבונות')
+  assert.equal(cat('סופר-פארם סניף 12'), 'בריאות')
+  assert.equal(cat('UBER EATS'), 'אוכל בחוץ')
+  assert.equal(cat('UBER *EATS'), 'אוכל בחוץ')
+  assert.equal(cat('YANGO DELI'), 'סופר ומכולת')
+  assert.equal(cat('פיצוחניה'), OTHER)
+  assert.equal(cat('AMPM דיזנגוף'), 'סופר ומכולת')
+  assert.equal(cat('UBER TRIP'), 'רכב ותחבורה')
+})
