@@ -99,6 +99,31 @@ function hasWord(text: string, word: string): boolean {
 
 const CARD_BILL = /^(ישראכרט|כאל|כ\.א\.ל|לאומי קארד|מקס|max|ויזה|אמריקן|דיינרס|כרטיסי אשראי)/i
 
+/**
+ * Key of the user's rule for a transaction: "merchant" for money out, "+merchant" for money in,
+ * so categorising a transfer you sent doesn't touch the ones you received.
+ */
+export function ruleKey(tx: Pick<Tx, 'merchant' | 'amount'>): string {
+  return tx.amount > 0 && tx.merchant ? '+' + tx.merchant : tx.merchant
+}
+
+/** The other way round, for showing a saved rule. */
+export function parseRuleKey(key: string): { merchant: string; moneyIn: boolean } {
+  const moneyIn = key.startsWith('+')
+  return { merchant: moneyIn ? key.slice(1) : key, moneyIn }
+}
+
+// The user's rule that applies to a transaction, if any.
+function ownRule(tx: Pick<Tx, 'merchant' | 'source' | 'amount'>, rules: Map<string, string>): string | undefined {
+  const plain = rules.get(tx.merchant)
+  if (tx.amount <= 0) return plain === INCOME ? undefined : plain // older rules could mark purchases as income
+  const own = rules.get(ruleKey(tx))
+  if (own) return own
+  // Without a money-in rule, the merchant's plain rule covers a card refund going back to its
+  // spending category, or a bank credit that isn't spending.
+  return plain && NON_SPENDING.has(plain) === (tx.source === 'bank') ? plain : undefined
+}
+
 export function categorize(
   tx: Pick<Tx, 'merchant' | 'description' | 'cardCategory' | 'source' | 'amount'>,
   rules: Map<string, string>,
@@ -106,7 +131,7 @@ export function categorize(
   // Card bills in the bank file are always "card payment", even if a rule says otherwise:
   // the card transactions themselves are already counted.
   if (tx.source === 'bank' && CARD_BILL.test(tx.description.trim())) return CARD_PAYMENT
-  const own = rules.get(tx.merchant)
+  const own = ownRule(tx, rules)
   if (own) return own
   const d = tx.description.toLowerCase()
   if (tx.source === 'bank' && tx.amount > 0) return INCOME

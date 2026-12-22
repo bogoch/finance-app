@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { readSheet } from 'read-excel-file/browser'
 import type { Ctx } from '../App.tsx'
-import { OTHER, displayName, spend, upTo, type Settings, type Tx } from '../lib/model.ts'
+import { OTHER, displayName, spend, upTo, parseRuleKey, type Settings, type Tx } from '../lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
 import { Card, Icon, Total, catColor, todayIso } from '../ui.tsx'
@@ -119,15 +119,17 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       <Card title="כללי סיווג שלי">
         {ctx.data.rules.length === 0 && <p class="muted small">עוד אין כללים. לחיצה על עסקה ברשימת העסקאות ובחירת קטגוריה יוצרת כלל.</p>}
         <ul class="cat-list">
-          {ctx.data.rules.map(([m, c]) => (
-            <li>
+          {ctx.data.rules.map(([key, c]) => {
+            const { merchant, moneyIn } = parseRuleKey(key)
+            const name = names.get(merchant) ?? merchant
+            return <li>
               <span class="cat-label">
                 <i class="dot" style={{ background: catColor(c, s.categories) }} />
-                <span><bdi>{names.get(m) ?? m}</bdi> <span class="muted small">· {c}</span></span>
+                <span><bdi>{name}</bdi> <span class="muted small">{moneyIn && '· זיכויים והכנסות '}· {c}</span></span>
               </span>
-              <button class="icon-btn small danger" aria-label={`מחיקת הכלל של ${names.get(m) ?? m}`} onClick={() => ctx.run(async () => ctx.setData(await deleteRule(ctx.sheetId, ctx.data, m)))}><Icon name="trash" size={18} /></button>
+              <button class="icon-btn small danger" aria-label={`מחיקת הכלל של ${name}${moneyIn ? ' (זיכויים והכנסות)' : ''}`} onClick={() => ctx.run(async () => ctx.setData(await deleteRule(ctx.sheetId, ctx.data, key)))}><Icon name="trash" size={18} /></button>
             </li>
-          ))}
+          })}
         </ul>
       </Card>
 

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
-import { NON_SPENDING, displayName, monthKey, spend, upTo, type Tx } from '../lib/model.ts'
+import { NON_SPENDING, displayName, monthKey, spend, upTo, INCOME, ruleKey, type Tx } from '../lib/model.ts'
 import { saveRule } from '../lib/store.ts'
 import { Icon, Money, Sheet, Total, catColor, dayLabel, monthName, todayIso } from '../ui.tsx'
 
@@ -156,14 +156,14 @@ export function TxSheet({ tx, txs, ctx, onClose, onShowAll }: { tx: Tx | null; t
         )}
 
         <h3>קטגוריה</h3>
-        <p class="muted small">הבחירה תחול על כל העסקאות של <b><bdi>{name}</bdi></b>, גם בעתיד.</p>
+        <p class="muted small">הבחירה תחול על כל {tx.amount > 0 ? 'הזיכויים וההכנסות' : 'החיובים'} של <b><bdi>{name}</bdi></b>, גם בעתיד.</p>
         <div class="chips">
-          {[...cats, ...NON_SPENDING].map((c) => (
+          {[...cats, ...NON_SPENDING].filter((c) => tx.amount > 0 || c !== INCOME).map((c) => (
             <button
               class={`chip ${tx.category === c ? 'selected' : ''}`}
               onClick={() =>
                 ctx.run(async () => {
-                  ctx.setData(await saveRule(ctx.sheetId, ctx.data, tx.merchant, c))
+                  ctx.setData(await saveRule(ctx.sheetId, ctx.data, ruleKey(tx), c))
                   onClose()
                 })
               }
