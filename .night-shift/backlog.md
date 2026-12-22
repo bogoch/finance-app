@@ -7,9 +7,9 @@ value 1-5 · effort S/M/L · risk
 | 02 | Safe writes: queue, no double upload, update-now lock and retry, keep unknown settings keys | bug | 5 | M | med | done |
 | 03 | Honest numbers: future rows, end of short month, refunds, stale and merged installments, late bills | bug | 5 | M | med | done |
 | 04 | Transaction sheet: category first, feedback, back button closes, scroll lock, focus, errors visible | design | 4 | M | med | done |
-| 05 | Small layout fixes: scroll to top on tab change, singular counts, empty month, 320px breaks, bidi | design | 3 | S | low | building |
+| 05 | Small layout fixes: scroll to top on tab change, singular counts, empty month, 320px breaks, bidi | design | 3 | S | low | done |
 | 06 | Per-card freshness on home (a card that stopped updating is noticed) | bug | 5 | S | low | done |
-| 07 | Offline: precache build, own caches only, update bar, maskable icon, shortcuts | bug | 4 | M | med | building |
+| 07 | Offline: precache build, own caches only, update bar, maskable icon, shortcuts | bug | 4 | M | med | own draft PR 13 (needs the phone) |
 | 08 | Alerts: two at a time, tap opens the transaction | design | 3 | S | low | done |
 | 09 | "Why more / less" under the monthly delta | feature | 5 | S | low | done |
 | 10 | Guided triage of everything in "other" | feature | 4 | M | low | done |
