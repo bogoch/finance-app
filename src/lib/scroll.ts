@@ -8,10 +8,10 @@ export function scrollMemory() {
      * Call on every screen change. `key` is the one stored on the history entry (none on a new one),
      * `leftAt` the scroll position of the screen being left. Returns the entry's key and where to scroll.
      */
-    visit(key: number | undefined, leftAt: number, restore: boolean) {
+    visit(key: number | undefined, leftAt: number) {
       saved.set(current, leftAt)
       current = key ?? ++next
-      return { key: current, y: restore ? (saved.get(current) ?? 0) : 0 }
+      return { key: current, y: saved.get(current) ?? 0 }
     },
   }
 }

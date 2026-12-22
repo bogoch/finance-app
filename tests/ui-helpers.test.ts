@@ -38,12 +38,12 @@ test('nameDir: any Hebrew letter makes the name right to left', () => {
 
 test('scrollMemory: new screens start at the top, going back restores', () => {
   const m = scrollMemory()
-  const tx = m.visit(undefined, 0, true) // the list
+  const tx = m.visit(undefined, 0) // the list
   assert.equal(tx.y, 0)
-  const home = m.visit(undefined, 900, false) // left the list 900px down
+  const home = m.visit(undefined, 900) // left the list 900px down
   assert.equal(home.y, 0)
-  assert.equal(m.visit(tx.key, 50, true).y, 900) // back to the list
-  assert.equal(m.visit(home.key, 900, false).y, 0) // other screens don't restore
-  assert.equal(m.visit(12345, 0, true).y, 0) // an entry from before a reload
+  assert.equal(m.visit(tx.key, 50).y, 900) // back to the list
+  assert.equal(m.visit(home.key, 900).y, 50) // and forward again
+  assert.equal(m.visit(12345, 0).y, 0) // an entry from before a reload
   assert.notEqual(tx.key, home.key)
 })

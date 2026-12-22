@@ -107,7 +107,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           </p>
         ) : mtd.change !== null ? (
           <p class={`delta ${mtd.change > 0 ? 'up' : 'down'}`}>
-            <bdi dir="ltr">{Math.abs(Math.round(mtd.change * 100))}%</bdi> {mtd.change > 0 ? 'יותר' : 'פחות'} מבאותו זמן בחודש שעבר
+            {mtd.change > 3 ? `פי ${Math.round(1 + mtd.change)}` : <><bdi dir="ltr">{Math.abs(Math.round(mtd.change * 100))}%</bdi> {mtd.change > 0 ? 'יותר' : 'פחות'}</>} מבאותו זמן בחודש שעבר
             <span class="delta-sub">בחודש שעבר עד אותו יום: <Money value={mtd.before} /></span>
           </p>
         ) : pace.prev.some((v) => v > 0) ? (

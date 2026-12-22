@@ -113,7 +113,7 @@ export function Recurring({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           <ul class="rec-list">
             {hidden.map((h) => (
               <li key={h.merchant}>
-                <span class="rec-main"><bdi>{h.name}</bdi></span>
+                <span class="rec-main"><Name>{h.name}</Name></span>
                 <button class="btn ghost" aria-label={`החזר לקבועים: ${h.name}`} onClick={() => restore(h.merchant)}>החזר</button>
               </li>
             ))}

@@ -50,11 +50,11 @@ export function App() {
   const viaGo = useRef(false)
   const pendingScroll = useRef<number | null>(null)
   useEffect(() => {
-    // Screens start at the top; going back to the transactions list returns to the same spot.
+    // A new screen starts at the top; going back returns to the same spot.
     history.scrollRestoration = 'manual'
     const memory = scrollMemory()
     const visit = () => {
-      const { key, y } = memory.visit(history.state?.scroll, scrollY, routeFromHash() === 'tx')
+      const { key, y } = memory.visit(history.state?.scroll, scrollY)
       history.replaceState({ ...history.state, scroll: key }, '')
       return y
     }

@@ -210,7 +210,7 @@ function BankCard({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   return (
     <div id="bank-upload">
       <Card title="העלאת קובץ בנק">
-        <p>{bank ? `הנתונים מהבנק: עד ${shortDate(bank.last)} (${bank.count} תנועות)` : 'עוד לא הועלה קובץ מהבנק.'}</p>
+        <p>{bank ? `הנתונים מהבנק: עד ${shortDate(bank.last)} (${count(bank.count, 'תנועה אחת', 'תנועות')})` : 'עוד לא הועלה קובץ מהבנק.'}</p>
         <p class="muted small">
           באתר אוצר החייל: עובר ושב ← תנועות בחשבון ← ייצוא ל-Excel. תנועות שכבר הועלו לא יוכפלו. חיובי כרטיסי אשראי מהבנק מסומנים "חיוב כרטיס" ולא נספרים פעמיים.
         </p>
