@@ -81,6 +81,14 @@ export function categoryNameError(name: string, categories: string[], own?: stri
   return categories.includes(n) ? 'כבר יש קטגוריה בשם הזה.' : null
 }
 
+/** Same for a rename, which also can't take a name whose transactions now belong to another category. */
+export function renameError(name: string, s: Settings, own: string): string | null {
+  const error = categoryNameError(name, s.categories, own)
+  if (error) return error
+  const owner = categoryResolver(s)(cleanCategoryName(name))
+  return owner !== OTHER && owner !== own ? `השם הזה היה של "${owner}". בחר שם אחר.` : null
+}
+
 // Built-in keyword rules, checked after the user's own rules.
 const KEYWORDS: [string, string[]][] = [
   ['בריאות', ['סופר-פארם', 'סופר פארם', 'super-pharm']],

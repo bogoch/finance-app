@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveRule, saveSettings, txsOf, type Data } from '../src/lib/store.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 import { startScrape } from '../src/lib/github.ts'
-import { CARD_PAYMENT, DEFAULT_SETTINGS, INCOME, OTHER, categoryNameError, categoryResolver, normalizeMerchant, type Settings } from '../src/lib/model.ts'
+import { CARD_PAYMENT, DEFAULT_SETTINGS, INCOME, OTHER, categoryNameError, categoryResolver, normalizeMerchant, renameError, type Settings } from '../src/lib/model.ts'
 
 // A tiny in-memory Google Sheet behind fetch. `before` runs ahead of each reply and may delay or fail it.
 let sheet: Record<string, unknown[][]>
@@ -334,4 +334,21 @@ test('category names that cannot be used', () => {
   assert.ok(categoryNameError('  ', list))
   for (const n of ['א', ' א ', 'ב  ג', OTHER, INCOME, CARD_PAYMENT]) assert.ok(categoryNameError(n, list), n)
   assert.equal(categoryNameError(' א ', list, 'א'), null) // its own name
+})
+
+test('a rename cannot take a name whose transactions belong to another category', async () => {
+  threeRows()
+  await load('ID')
+  await rename('סופר ומכולת', 'ב')
+  await rename('ב', 'ג')
+  const s = cached()!.settings
+  for (const n of ['סופר ומכולת', ' סופר  ומכולת ', 'ב']) {
+    assert.match(renameError(n, s, 'אוכל בחוץ')!, /היה של "ג"/)
+    assert.equal(renameError(n, s, 'ג'), null) // back to its own old name
+    assert.equal(categoryNameError(n, s.categories), null) // a new category may still use it
+  }
+  assert.equal(renameError('חדש', s, 'אוכל בחוץ'), null)
+  assert.ok(renameError('ביטוחים', s, 'אוכל בחוץ'))
+  const deleted = { ...s, categories: s.categories.filter((c) => c !== 'ג') }
+  assert.equal(renameError('ב', deleted, 'אוכל בחוץ'), null)
 })

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { readSheet } from 'read-excel-file/browser'
 import type { Ctx } from '../App.tsx'
-import { OTHER, categoryNameError, categoryResolver, cleanCategoryName, displayName, spend, upTo, parseRuleKey, type Settings, type Tx } from '../lib/model.ts'
+import { OTHER, categoryNameError, categoryResolver, cleanCategoryName, displayName, renameError, spend, upTo, parseRuleKey, type Settings, type Tx } from '../lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
 import { Card, Icon, Total, catColor, todayIso } from '../ui.tsx'
@@ -25,7 +25,10 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const [editing, setEditing] = useState<string | null>(null)
   const catList = useRef<HTMLUListElement>(null)
   const refocus = useRef<string | null>(null)
-  const stopEditing = (focus: string) => {
+  const editingNow = useRef(editing) // a save that ends later must see what is open then
+  editingNow.current = editing
+  const stopEditing = (category: string, focus = category) => {
+    if (editingNow.current !== category) return // another category's form is open by now
     refocus.current = focus
     setEditing(null)
   }
@@ -37,8 +40,14 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
     refocus.current = null
   }, [editing])
   // The form closes only after the save worked, so a failed one doesn't lose the text.
-  const rename = (from: string, to: string) =>
-    save({ categories: s.categories.map((x) => (x === from ? to : x)) }, () => stopEditing(to))
+  const rename = async (from: string, to: string) => {
+    let saved = false
+    await save({ categories: s.categories.map((x) => (x === from ? to : x)) }, () => {
+      saved = true
+      stopEditing(from, to)
+    })
+    return saved
+  }
   const resolve = categoryResolver(s)
 
   const names = new Map<string, string>()
@@ -109,7 +118,7 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
       <Card title="קטגוריות">
         <ul class="cat-list" ref={catList}>
           {s.categories.map((c, i) => c === editing ? (
-            <li key={c}><RenameForm name={c} categories={s.categories} onSave={(name) => rename(c, name)} onClose={() => stopEditing(c)} /></li>
+            <li key={c}><RenameForm name={c} settings={s} onSave={(name) => rename(c, name)} onClose={() => stopEditing(c)} /></li>
           ) : (
             <li key={c}>
               <span class="cat-label"><i class="dot" style={{ background: catColor(c, s.categories) }} />{c} <span class="muted small">{used.get(c) ?? 0}</span></span>
@@ -171,33 +180,36 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
 }
 
 /** Renames a category in place. Enter saves, Escape cancels. */
-function RenameForm({ name, categories, onSave, onClose }: { name: string; categories: string[]; onSave: (name: string) => Promise<void>; onClose: () => void }) {
+function RenameForm({ name, settings, onSave, onClose }: { name: string; settings: Settings; onSave: (name: string) => Promise<boolean>; onClose: () => void }) {
   const [value, setValue] = useState(name)
   const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => {
     input.current?.focus()
     input.current?.select()
   }, [])
-  const error = categoryNameError(value, categories, name)
+  const invalid = renameError(value, settings, name)
+  const error = invalid ?? (failed ? 'לא נשמר, נסה שוב.' : null)
   const submit = async (e: Event) => {
     e.preventDefault()
-    if (error || saving) return
+    if (invalid || saving) return
     const next = cleanCategoryName(value)
     if (next === name) return onClose()
     setSaving(true)
-    await onSave(next)
+    setFailed(false)
+    setFailed(!(await onSave(next)))
     setSaving(false)
   }
   return (
     <form class="rename-form" onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Escape' && !saving) onClose() }}>
       <label class="field">
         <span>שם חדש ל"<bdi>{name}</bdi>"</span>
-        <input ref={input} value={value} readOnly={saving} enterKeyHint="done" autocomplete="off" aria-invalid={!!error} aria-describedby={error ? 'rename-error' : undefined} onInput={(e) => setValue((e.target as HTMLInputElement).value)} />
+        <input ref={input} value={value} readOnly={saving} enterKeyHint="done" autocomplete="off" aria-invalid={!!invalid} aria-describedby={error ? 'rename-error' : undefined} onInput={(e) => { setValue((e.target as HTMLInputElement).value); setFailed(false) }} />
       </label>
       {error && <p id="rename-error" class="error small" role="alert">{error}</p>}
       <div class="rename-actions">
-        <button type="submit" class="btn primary" disabled={!!error || saving}>{saving ? 'שומר...' : 'שמירה'}</button>
+        <button type="submit" class="btn primary" disabled={!!invalid || saving}>{saving ? 'שומר...' : 'שמירה'}</button>
         <button type="button" class="btn" disabled={saving} onClick={onClose}>ביטול</button>
       </div>
     </form>
