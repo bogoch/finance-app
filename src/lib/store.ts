@@ -63,6 +63,11 @@ export function enqueue<T>(job: () => Promise<T>): Promise<T> {
   return p
 }
 
+/** Resolves when no write is waiting or running. */
+export async function writesDone() {
+  while (queued) await tail
+}
+
 // Only plain name-to-name pairs are kept: "other" and the non-spending names always mean themselves.
 function parseAliases(v: unknown): Record<string, string> {
   try {

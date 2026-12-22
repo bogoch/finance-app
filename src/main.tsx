@@ -2,6 +2,7 @@ import { render } from 'preact'
 import './index.css'
 import { App } from './App.tsx'
 import { preloadGis } from './lib/google.ts'
+import { startUpdates } from './lib/updates.ts'
 
 if (navigator.onLine) setTimeout(preloadGis, 300)
 
@@ -12,8 +13,7 @@ addEventListener('beforeinstallprompt', (e) => {
   dispatchEvent(new Event('fa:installable'))
 })
 
-render(<App />, document.getElementById('app')!)
+// Before the first render: a version that fails to start can still be replaced by the next one.
+if ('serviceWorker' in navigator && import.meta.env.PROD) startUpdates().catch(() => {})
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {})
-}
+render(<App />, document.getElementById('app')!)
