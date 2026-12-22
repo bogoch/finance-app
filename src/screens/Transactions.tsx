@@ -114,7 +114,7 @@ export function Transactions({ ctx, txs, initialCategory: query, initialMonth = 
         <p class="muted small">{count(list.length, 'עסקה אחת', 'עסקאות')} · סך הוצאות <Total value={total} />{Math.abs(later) >= 0.01 && <> · ועוד <Total value={later} /> בתאריכים הבאים</>}</p>
       </div>
 
-      {waiting.length > 0 && <button class="btn primary big" onClick={() => setRun(waiting)}>{triageLabel(waiting.length)}</button>}
+      {waiting.length > 0 && <button class="btn primary big" onClick={() => { ctx.toast(null); setRun(waiting) }}>{triageLabel(waiting.length)}</button>}
 
       {groups.length === 0 && <p class="muted center">לא נמצאו עסקאות.</p>}
       {groups.length === 0 && (q || merchant || month || cat || account) && (

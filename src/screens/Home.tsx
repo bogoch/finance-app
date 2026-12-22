@@ -28,7 +28,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   )
   const recurring = useMemo(() => findRecurring(txs, today), [txs, today])
   const upcoming = useMemo(() => expectedCharges(recurring, today), [recurring, today])
-  const projected = useMemo(() => forecast(txs, today, upcoming), [txs, today, upcoming])
+  const projected = useMemo(() => forecast(txs, today, [...upcoming, ...recurring.filter((r) => r.assumed)]), [txs, today, upcoming, recurring])
   const prevCats = useMemo(() => {
     const m = new Map<string, number>()
     for (const c of byCategory(txs.filter((t) => monthKey(t.date) === prevKey && Number(t.date.slice(8, 10)) <= day))) m.set(c.category, c.total)
@@ -49,6 +49,8 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const updated = since(lastRun)
   const quiet = updated.stale ? [] : quietLines(quietAccounts(txs, today, lastRun))
   const bank = bankFreshness(txs, today)
+  // Spending looks lower only because the bank file doesn't reach this far: not good news yet.
+  const bankMissing = (mtd.change ?? 0) < 0 && drivers.some((d) => d.kind === 'nodata')
   const showInSettings = (id: string) => (e: Event) => {
     e.preventDefault()
     ctx.go('settings')
@@ -106,9 +108,10 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
             <span class="delta-sub">בחודש שעבר עד אותו יום: <Total value={mtd.before} /></span>
           </p>
         ) : mtd.change !== null ? (
-          <p class={`delta ${mtd.change > 0 ? 'up' : 'down'}`}>
+          <p class={`delta ${mtd.change > 0 ? 'up' : bankMissing ? 'muted' : 'down'}`}>
             {mtd.change > 3 ? `פי ${Math.round(1 + mtd.change)}` : <><bdi dir="ltr">{Math.abs(Math.round(mtd.change * 100))}%</bdi> {mtd.change > 0 ? 'יותר' : 'פחות'}</>} מבאותו זמן בחודש שעבר
             <span class="delta-sub">בחודש שעבר עד אותו יום: <Money value={mtd.before} /></span>
+            {bankMissing && <span class="delta-sub">{bank ? `חסרים חיובים מהבנק מאז ${shortDate(bank.last)}` : 'חסרים חיובים מהבנק'}</span>}
           </p>
         ) : pace.prev.some((v) => v > 0) ? (
           <p class="delta muted">בחודש שעבר עד אותו יום עוד לא היו הוצאות</p>
@@ -201,6 +204,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
               {cats.length > 0 && <div class="cat-group"><h3>בלי תקציב</h3></div>}
             </>
           )}
+          {prevCats.size > 0 && cats.length > 0 && <p class="muted small">הפלוס והמינוס: לעומת אותו זמן בחודש שעבר.</p>}
           <ul class="cat-bars">
             {cats.map((c) => (
               <li>

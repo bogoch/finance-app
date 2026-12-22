@@ -86,7 +86,8 @@ export function Months({ txs: all, ctx }: { txs: Tx[]; ctx: Ctx }) {
           <tbody>
             {selected.categories.map((c) => {
               const avg = prev3.get(c.category) ?? 0
-              const change = prev3.size > 0 ? changeLabel(c.total, avg) : null // no badges without earlier months
+              const label = prev3.size > 0 ? changeLabel(c.total, avg) : null // no badges without earlier months
+              const change = label && !label.up && selected.month === current ? null : label // "less" means nothing before the month ends
               return (
                 <tr class="clickable" onClick={() => ctx.go('tx', c.category, selected.month)}>
                   <td><span class="cmp-name">{c.category}</span></td>

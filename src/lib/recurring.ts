@@ -14,6 +14,7 @@ export type Recurring = {
   active: boolean
   late: boolean // the expected date passed, and newer data from the same card or bank doesn't have the charge
   unknown: boolean // from the bank, still coming in its last file, but that file is too old to call it active
+  assumed: boolean // probably charged earlier this month, but the bank file doesn't reach that day yet
   history: { date: string; amount: number }[]
 }
 
@@ -90,9 +91,15 @@ export function findRecurring(all: Tx[], today: string): Recurring[] {
     const overdue = next < asOf && daysBetween(next, asOf) <= LATE_DAYS
     const coming = daysBetween(last.date, asOf) <= 40 || overdue
     const unknown = coming && daysBetween(asOf, today) > BANK_STALE_DAYS
+    let assumed = false
     // Dates the bank file doesn't reach yet were probably charged: wait for the first one from today on.
     // One missing inside the file can still come for 10 days, like a card charge.
-    if (asOf < today && coming && (next >= asOf || daysBetween(next, today) > LATE_DAYS)) while (next < today) next = nextDate(next, day)
+    if (asOf < today && coming && (next >= asOf || daysBetween(next, today) > LATE_DAYS)) {
+      while (next < today) {
+        if (monthKey(next) === monthKey(today)) assumed = true
+        next = nextDate(next, day)
+      }
+    }
     out.push({
       merchant,
       name: displayName(last.description),
@@ -106,6 +113,7 @@ export function findRecurring(all: Tx[], today: string): Recurring[] {
       active: coming && !unknown,
       late: !unknown && overdue && newest.get(last.account)! > next,
       unknown,
+      assumed: assumed && !unknown,
       history: charges.map((t) => ({ date: t.date, amount: -t.amount })),
     })
   }
