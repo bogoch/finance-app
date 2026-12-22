@@ -1,8 +1,8 @@
-## עכשיו (03:00)
-רץ: סיווג מהיר, תקציב לקטגוריה, קובץ בנק, חיובי בנק קבועים, אופליין, תיקוני תצוגה
-נכנסו: 8 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: התראות קצרות, ונגיעה פותחת את העסקה
-בריאות: טסטים 94/94 · build עובר
+## עכשיו (03:01)
+רץ: סיווג מהיר, תקציב לקטגוריה, קובץ בנק, אופליין, תיקוני תצוגה
+נכנסו: 9 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: חיובי בנק קבועים (שכירות) לא נעלמים בין העלאות
+בריאות: טסטים 104/104 · build עובר
 הבא בתור: מה חדש מאז שפתחת, "זה לא מנוי", פריסה למחשב
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית `stop`
 
@@ -20,3 +20,4 @@
 - #04 · opus · shipped, review clean first time · 7281d08 · 02:55
 - Moonshot · opus · reviewed: ship after 1 fix round (double-counted bills, shifted salaries). Waits for #19, then its own draft PR.
 - #08 · sonnet→opus · shipped after 1 fix (price first, long merchant names clamp) · c1d994a · 02:55
+- #19 · opus · shipped after 3 fix rounds (forecast missed bank charges, late and last-day charges) · c02e737 · 02:59
