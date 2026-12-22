@@ -222,3 +222,17 @@ test('a tab left without a header gets one before the first row', async () => {
   assert.deepEqual(sheet._dismissed, [['alert'], ['a'], ['b']])
   assert.deepEqual((await load('ID')).dismissed, ['a', 'b'])
 })
+
+test('undoing a category choice puts back the earlier rule, or no rule', async () => {
+  sheet._rules = [['merchant', 'category'], ['a', 'one']]
+  const d = await load('ID')
+  await saveRule('ID', d, 'a', 'two')
+  await saveRule('ID', d, 'a', 'one')
+  await saveRule('ID', d, 'b', 'two')
+  // The earlier rule is read in the queue, so it already includes an undo that was still being saved.
+  const undo = deleteRule('ID', d, 'b')
+  const before = await enqueue(async () => cached()!.rules.find(([k]) => k === 'b'))
+  await undo
+  assert.equal(before, undefined)
+  assert.deepEqual(sheet._rules, [['merchant', 'category'], ['a', 'one']])
+})
