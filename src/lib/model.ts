@@ -151,7 +151,7 @@ const CARD_CATEGORY_HINTS: Record<string, string> = {
 
 export function normalizeMerchant(description: string): string {
   let s = description.trim().replace(/\s+/g, ' ')
-  // "AMAZON MKTPL*510Y64RB2" -> "AMAZON MKTPL"
+  // "AMAZON MKTPL*123A45BC6" -> "AMAZON MKTPL"
   s = s.replace(/\*.*$/, '')
   // drop long digit runs and trailing reference codes
   s = s.replace(/\b[A-Z0-9]*\d[A-Z0-9]{4,}\b/gi, '').replace(/\d{3,}/g, '')
@@ -605,14 +605,14 @@ function isNextPayment(a: Tx, b: Tx): boolean {
   return !!x && !!y && a.merchant === b.merchant && x[2] === y[2] && Number(y[1]) === Number(x[1]) + 1
 }
 
-/** Shorter merchant name for display: drops order codes like "AMAZON MKTPL*510Y64RB2" -> "AMAZON MKTPL". */
+/** Shorter merchant name for display: drops order codes like "AMAZON MKTPL*123A45BC6" -> "AMAZON MKTPL". */
 export function displayName(desc: string): string {
   let s = desc.trim()
   const star = s.indexOf('*')
   if (star >= 0) {
     const before = s.slice(0, star).trim()
     const after = s.slice(star + 1).trim()
-    // "HS *kkstoreclothes" -> the shop is after the star; "AMAZON MKTPL*510Y64RB2" -> before it
+    // "HS *kkstoreclothes" -> the shop is after the star; "AMAZON MKTPL*123A45BC6" -> before it
     s = before.length >= 4 || !after ? before : after
   }
   const words = s.split(/\s+/).filter((w) => !(w.length >= 5 && /\d/.test(w) && /[A-Za-z]/.test(w)))

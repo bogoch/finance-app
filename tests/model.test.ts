@@ -11,7 +11,7 @@ const row = (date: string, amount: number, desc: string, cat = '', hash = `${dat
 const rowM = (date: string, amount: number, desc: string, memo: string, hash: string) => [date, amount, desc, memo, '', '1111', hash, '', '2026-01-01', 'moneyman', '', 'ILS']
 
 test('normalizeMerchant strips reference codes', () => {
-  assert.equal(normalizeMerchant('AMAZON MKTPL*510Y64RB2'), 'amazon mktpl')
+  assert.equal(normalizeMerchant('AMAZON MKTPL*123A45BC6'), 'amazon mktpl')
   assert.equal(normalizeMerchant('AMAZON MKTPL 5X7I048'), 'amazon mktpl')
   assert.equal(normalizeMerchant('  רמי לוי  - גוש עציון '), 'רמי לוי - גוש עציון')
 })
@@ -71,8 +71,8 @@ test('price alert ignores shops with varying purchases, FX wobble, installments 
 })
 
 test('displayName drops order codes', () => {
-  assert.equal(displayName('AMAZON MKTPL*510Y64RB2'), 'AMAZON MKTPL')
-  assert.equal(displayName('GOOGLE G1AI101M'), 'GOOGLE')
+  assert.equal(displayName('AMAZON MKTPL*123A45BC6'), 'AMAZON MKTPL')
+  assert.equal(displayName('GOOGLE A1BC234D'), 'GOOGLE')
   assert.equal(displayName('HS *kkstoreclothes'), 'kkstoreclothes')
   assert.equal(displayName('שומרה ביטוח חובה'), 'שומרה ביטוח חובה')
   assert.equal(displayName('GOOGLE GOOGLE ONE 01'), 'GOOGLE ONE')
@@ -113,7 +113,7 @@ test('keyword matching: Latin words must start a word, Hebrew matches inside', (
   const cat = (d: string) => rowsToTxs([H, row('01/01/2026', -10, d)], new Map())[0].category
   assert.equal(cat('העברה בBIT'), 'העברות')
   assert.equal(cat('ORBIT STORE'), 'אחר')
-  assert.equal(cat('AMZNMktplace*BT8EM9234'), 'קניות אונליין')
+  assert.equal(cat('AMZNMktplace*AB1CD2345'), 'קניות אונליין')
   assert.equal(cat('סופר-פארם רמות'), 'בריאות')
   assert.equal(cat('יס פלאנט י-ם'), 'בילויים')
 })
