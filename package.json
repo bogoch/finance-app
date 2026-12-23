@@ -11,11 +11,13 @@
   },
   "dependencies": {
     "preact": "^11.2.0",
-    "read-excel-file": "^9.3.26"
+    "read-excel-file": "^9.3.26",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",
     "@types/node": "^26.6.6",
+    "@types/three": "^0.187.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
   }

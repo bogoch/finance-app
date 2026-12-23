@@ -7,6 +7,7 @@ import { dismiss } from '../lib/store.ts'
 import { Card, Icon, Money, Name, Total, catColor, monthName, shortDate, since, todayIso, scrollToSection } from '../ui.tsx'
 import { TxRow, TxSheet, merchantQuery } from './Transactions.tsx'
 import { ForwardFact } from './Forward.tsx'
+import { CityCard } from './City.tsx'
 import { UpdateNow } from './UpdateNow.tsx'
 import { WhatsNew } from './WhatsNew.tsx'
 
@@ -173,6 +174,7 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         </p>
       )}
       <WhatsNew txs={txs} loadedAt={ctx.data.loadedAt} today={today} cats={settings.categories} onOpen={setOpen} />
+      <CityCard txs={txs} today={today} />
 
       <div class="grid-2 home-grid">
         {txs.length === 0 && (
