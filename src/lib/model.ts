@@ -24,6 +24,7 @@ export type Settings = {
   aliases: Record<string, string> // renamed categories: old name to new name
   notRecurring: string[] // merchants the user said are not a monthly charge
   categoryBudgets: Record<string, number> // optional monthly budget per category
+  buildingKinds: Record<string, string> // the building the user picked for a merchant in the city
 }
 
 // Categories that are not spending: excluded from totals and charts.
@@ -58,6 +59,7 @@ export const DEFAULT_SETTINGS: Settings = {
   aliases: {},
   notRecurring: [],
   categoryBudgets: {},
+  buildingKinds: {},
 }
 
 /**

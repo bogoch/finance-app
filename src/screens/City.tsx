@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import type { Ctx } from '../App.tsx'
 import type { CityScene } from '../city/scene.ts'
 import { LIT_DAYS, SMALL, at, buildCity, dateAt, perMonth, quietDays, type Building, type City as Model } from '../lib/city.ts'
+import { KINDS, isKind, type Kind } from '../lib/kinds.ts'
 import { count, monthKey, type Tx } from '../lib/model.ts'
+import { saveKind } from '../lib/store.ts'
 import { Icon, Money, Name, Total, catColor, monthName, todayIso } from '../ui.tsx'
 import { merchantQuery } from './Transactions.tsx'
 
@@ -54,6 +56,18 @@ function Live({ city, cats, ctx }: { city: Model; cats: string[]; ctx: Ctx }) {
   const labels = useRef<HTMLDivElement>(null)
   const tag = useRef<HTMLDivElement>(null)
   const scene = useRef<CityScene | null>(null)
+  // A pick shows at once and goes back if it can't be saved.
+  const [picked, setPicked] = useState<Record<string, Kind>>({})
+  const saved = ctx.data.settings.buildingKinds
+  const kinds = useMemo(() => city.buildings.map((b): Kind => {
+    const own = b.merchant === null ? null : picked[b.merchant] ?? saved[b.merchant]
+    return isKind(own) ? own : b.guess
+  }), [city, picked, saved])
+  const pick = async (b: Building, kind: Kind) => {
+    setPicked((p) => ({ ...p, [b.merchant!]: kind }))
+    await ctx.run(async () => ctx.setData(await saveKind(ctx.sheetId, ctx.data, b.merchant!, kind === b.guess ? null : kind)))
+    setPicked(({ [b.merchant!]: now, ...others }) => (now === kind ? others : { ...others, ...(now && { [b.merchant!]: now }) }))
+  }
   const colors = useMemo(() => city.districts.map((d, i) => districtColor(d.name, i, cats)), [city, cats])
 
   useEffect(() => {
@@ -63,7 +77,7 @@ function Live({ city, cats, ctx }: { city: Model; cats: string[]; ctx: Ctx }) {
     import('../city/scene.ts').then(({ createCity }) => {
       if (gone) return
       made = createCity(city, {
-        canvas: canvas.current!, labels: [...labels.current!.children].slice(0, city.districts.length) as HTMLElement[], tag: tag.current!, colors, night, still,
+        canvas: canvas.current!, labels: [...labels.current!.children].slice(0, city.districts.length) as HTMLElement[], tag: tag.current!, colors, kinds, night, still,
         onPick: setChosen, onLost: () => setState('failed'),
       })
       scene.current = made
@@ -92,7 +106,13 @@ function Live({ city, cats, ctx }: { city: Model; cats: string[]; ctx: Ctx }) {
 
   useLayoutEffect(() => scene.current?.setDay(day, playing), [day, playing, state])
   useLayoutEffect(() => scene.current?.setNight(night), [night, state])
-  useLayoutEffect(() => scene.current?.select(chosen), [chosen, state])
+  const built = useRef(kinds)
+  useLayoutEffect(() => {
+    if (built.current === kinds) return
+    built.current = kinds
+    scene.current?.setKinds(kinds)
+  }, [kinds])
+  useLayoutEffect(() => scene.current?.select(chosen), [chosen, state, kinds])
   useEffect(() => { left = { day, days: city.days, night, playing, id: chosen < 0 ? null : city.buildings[chosen].id } }, [day, night, playing, chosen])
 
   const totals = useMemo(() => {
@@ -108,7 +128,7 @@ function Live({ city, cats, ctx }: { city: Model; cats: string[]; ctx: Ctx }) {
     setPlaying(!playing)
   }
   const close = () => { setChosen(-1); canvas.current?.focus({ preventScroll: true }) }
-  const saved = city.saved?.[day]
+  const remains = city.saved?.[day]
   const months = [0, 0.25, 0.5, 0.75].map((f) => monthName(monthKey(dateAt(city.start, Math.round(end * f)))))
 
   return (
@@ -116,7 +136,7 @@ function Live({ city, cats, ctx }: { city: Model; cats: string[]; ctx: Ctx }) {
       <canvas ref={canvas} key={attempt} tabIndex={0} role="img" aria-label="העיר בתלת ממד. גרירה מסובבת, צביטה מקרבת, נגיעה בבניין פותחת פרטים. אפשר גם לבחור בניין מהרשימה." />
       <div class="city-labels" ref={labels} aria-hidden="true">
         {city.districts.map((d, i) => <div data-empty={totals[i] > 0 ? undefined : '1'}>{d.name} <Total value={Math.round(totals[i])} /></div>)}
-        <div class="chosen" ref={tag} hidden={chosen < 0}>{chosen >= 0 && <Name>{city.buildings[chosen].name}</Name>}</div>
+        <div class="chosen" ref={tag} hidden={chosen < 0} style={{ direction: chosen >= 0 && /^[a-z]/i.test(city.buildings[chosen].name) ? 'ltr' : 'rtl' }}>{chosen >= 0 && <Name>{city.buildings[chosen].name}</Name>}</div>
       </div>
 
       <header class="city-top">
@@ -139,7 +159,7 @@ function Live({ city, cats, ctx }: { city: Model; cats: string[]; ctx: Ctx }) {
       )}
 
       {chosen >= 0 ? (
-        <Details key={chosen} city={city} b={city.buildings[chosen]} day={day} color={colors[city.buildings[chosen].district]} onClose={close} ctx={ctx} />
+        <Details key={chosen} city={city} b={city.buildings[chosen]} day={day} color={colors[city.buildings[chosen].district]} onClose={close} ctx={ctx} kind={kinds[chosen]} onKind={(k) => pick(city.buildings[chosen], k)} />
       ) : (
         <section class="city-panel" aria-label="ציר הזמן">
           <div class="city-row">
@@ -151,9 +171,9 @@ function Live({ city, cats, ctx }: { city: Model; cats: string[]; ctx: Ctx }) {
           </div>
           <div class="city-row city-foot">
             <p>
-              {saved === undefined ? <>הפארק מחכה ל<a href="#/settings">קובץ בנק</a></>
-                : saved >= 0 ? <>בפארק: נשארו <Money value={Math.round(saved)} /></>
-                : <>הפארק ריק: חסרים <Money value={Math.round(-saved)} /></>}
+              {remains === undefined ? <>הפארק מחכה ל<a href="#/settings">קובץ בנק</a></>
+                : remains >= 0 ? <>בפארק: נשארו <Money value={Math.round(remains)} /></>
+                : <>הפארק ריק: חסרים <Money value={Math.round(-remains)} /></>}
             </p>
             <select aria-label="מעבר לבניין" value="" onChange={(e) => { if (e.currentTarget.value) setChosen(Number(e.currentTarget.value)) }}>
               <option value="">לבחור בניין</option>
@@ -165,7 +185,8 @@ function Live({ city, cats, ctx }: { city: Model; cats: string[]; ctx: Ctx }) {
           <details class="city-help">
             <summary>מה רואים כאן?</summary>
             <p>כל בניין הוא בית עסק, וככל שהוצאת שם יותר הוא גדול יותר. כל שכונה היא קטגוריה.</p>
-            <p>חלונות דולקים: היה חיוב ב-{LIT_DAYS} הימים האחרונים. אור אדום על הגג: חיוב שיורד כל חודש.</p>
+            <p>סוג הבניין נקבע לפי השם או הקטגוריה. לא מתאים? נוגעים בבניין ובוחרים סוג אחר.</p>
+            <p>חלונות דולקים: היה חיוב ב-{LIT_DAYS} הימים האחרונים. אור אדום למעלה: חיוב שיורד כל חודש.</p>
             <p>{city.saved ? <>הפארק הוא הכסף שנשאר לך: עץ לכל <Money value={city.treeValue} />, לפי קובץ הבנק עד {longDate(city.savedTo)}.</> : 'הפארק הוא הכסף שנשאר לך. הוא יגדל כשיהיה קובץ בנק עם ההכנסות.'}</p>
           </details>
         </section>
@@ -188,7 +209,9 @@ function useNews(city: Model, day: number, playing: boolean): string | null {
   return name
 }
 
-function Details({ city, b, day, color, onClose, ctx }: { city: Model; b: Building; day: number; color: string; onClose: () => void; ctx: Ctx }) {
+const KIND_LIST = Object.entries(KINDS).sort((a, b) => a[1].localeCompare(b[1], 'he'))
+
+function Details({ city, b, day, color, onClose, ctx, kind, onKind }: { city: Model; b: Building; day: number; color: string; onClose: () => void; ctx: Ctx; kind: Kind; onKind: (k: Kind) => void }) {
   const now = at(b, day)
   const months = perMonth(city, b, day)
   const top = Math.max(1, ...months.map((m) => m.total))
@@ -210,10 +233,17 @@ function Details({ city, b, day, color, onClose, ctx }: { city: Model; b: Buildi
       </div>
       {now.count > 0 && (
         <p class="city-note">
-          {quiet > LIT_DAYS ? `החלונות כבויים: אין כאן חיובים כבר ${quiet} ימים.` : b.monthly ? 'האור האדום על הגג: חיוב שיורד כל חודש.' : rank === 1 ? 'הבניין הכי גדול בעיר.' : rank <= 10 ? `מקום ${rank} בגודל בעיר.` : ''}
+          {quiet > LIT_DAYS ? `החלונות כבויים: אין כאן חיובים כבר ${quiet} ימים.` : b.monthly ? 'האור האדום למעלה: חיוב שיורד כל חודש.' : rank === 1 ? 'הבניין הכי גדול בעיר.' : rank <= 10 ? `מקום ${rank} בגודל בעיר.` : ''}
         </p>
       )}
-      {b.merchant !== null && <button class="city-link" onClick={() => ctx.go('tx', merchantQuery(b.merchant!))}>לכל העסקאות כאן</button>}
+      {b.merchant !== null && (
+        <div class="city-row city-foot">
+          <button class="city-link" onClick={() => ctx.go('tx', merchantQuery(b.merchant!))}>לכל העסקאות כאן</button>
+          <select aria-label="סוג הבניין" value={kind} onChange={(e) => onKind(e.currentTarget.value as Kind)}>
+            {KIND_LIST.map(([k, name]) => <option value={k}>{name}</option>)}
+          </select>
+        </div>
+      )}
     </section>
   )
 }

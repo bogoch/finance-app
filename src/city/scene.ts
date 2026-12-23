@@ -1,16 +1,19 @@
 // The 3D city. Loaded only when its screen opens: three.js is most of its size.
 // It draws whatever day it is told; the screen (src/screens/City.tsx) owns the clock and the texts.
 import {
-  ACESFilmicToneMapping, AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry,
+  ACESFilmicToneMapping, AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry,
   DirectionalLight, Fog, HemisphereLight, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial,
-  MeshLambertMaterial, PCFShadowMap, PerspectiveCamera, Points, PointsMaterial, Quaternion, Raycaster, RingGeometry, Scene, Vector2, Vector3,
-  WebGLRenderer, type BufferGeometry as Geometry, type Material,
+  MeshLambertMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, Quaternion, Raycaster, RingGeometry, SRGBColorSpace, Scene,
+  SphereGeometry, TorusGeometry, Vector2, Vector3, WebGLRenderer, type BufferGeometry as Geometry, type Material,
 } from 'three'
 import { BLOCK, LIT_DAYS, MAX_TREES, at, layout, quietDays, treesOn, type At, type City } from '../lib/city.ts'
+import type { Kind } from '../lib/kinds.ts'
+import { GLASS, kit, type Part, type Shape } from './kits.ts'
 
 export type CityScene = {
   setDay: (day: number, playing: boolean) => void
   setNight: (night: boolean) => void
+  setKinds: (kinds: Kind[]) => void // one per building
   select: (building: number) => void
   destroy: () => void
 }
@@ -19,6 +22,7 @@ type Options = {
   labels: HTMLElement[] // one per neighbourhood, moved here to follow the camera
   tag: HTMLElement // the name over the chosen building
   colors: string[] // one per neighbourhood
+  kinds: Kind[] // one per building
   night: boolean
   still: boolean // reduced motion
   onPick: (building: number) => void
@@ -36,6 +40,7 @@ const DAY = { bg: new Color(0xc4dcdc), sky: new Color(0xffffff), ground: new Col
 const NIGHT = { bg: new Color(0x16283a), sky: new Color(0x9fb0c8), ground: new Color(0x4a4250), sun: new Color(0xb4c8e6), land: new Color(0x3b5566) }
 
 const PLASTER = new Color(0xe2d3b8)
+const LIT = new Color(GLASS), UNLIT = new Color(0x33434d)
 
 /** Always the same city for the same data. */
 function seeded(seed: number) {
@@ -60,6 +65,7 @@ export function createCity(city: City, o: Options): CityScene {
   const sun = new DirectionalLight(0xffffff, 1)
   sun.position.set(-90, 130, 70)
   sun.castShadow = true
+  sun.shadow.autoUpdate = false
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.bias = -0.0008
   sun.shadow.normalBias = 0.3
@@ -91,11 +97,13 @@ export function createCity(city: City, o: Options): CityScene {
   add(new CircleGeometry(900, 48).rotateX(-Math.PI / 2), land, 0, -0.6)
   add(new BoxGeometry(3 * PITCH + 12, 0.6, 3 * PITCH + 12), lambert(0x4b5258), 0, -0.35)
   const curb = new BoxGeometry(BLOCK, 0.7, BLOCK), yard = new BoxGeometry(BLOCK - 4, 0.1, BLOCK - 4)
-  const stone = lambert(0xc9c0b0), paving = lambert(0xb3aa9a)
-  for (const [x, z] of SPOTS) {
+  const stone = lambert(0xc9c0b0), bare = new Color(0xb3aa9a)
+  // The app's chart colours, faded like painted walls. The ground of a neighbourhood carries its colour.
+  const tints = o.colors.map((color) => new Color(color).lerp(PLASTER, 0.35))
+  SPOTS.forEach(([x, z], d) => {
     add(curb, stone, x * PITCH, 0.1, z * PITCH)
-    add(yard, paving, x * PITCH, 0.46, z * PITCH)
-  }
+    add(yard, lambert(tints[d] ? bare.clone().lerp(tints[d], 0.45).getHex() : bare.getHex()), x * PITCH, 0.46, z * PITCH)
+  })
   add(curb, stone, 0, 0.1)
   add(new BoxGeometry(BLOCK - 3, 0.3, BLOCK - 3), lambert(0x7ea55c), 0, 0.4)
   add(new CylinderGeometry(8, 8, 0.1, 40), lambert(0xd9cdb4), 0, 0.58)
@@ -110,60 +118,122 @@ export function createCity(city: City, o: Options): CityScene {
     }
   })
 
-  // Buildings
-  const { plots, height } = layout(city)
-  const N = city.buildings.length
+  // Buildings: every merchant gets the kit that fits it. All parts of one shape are drawn together.
   const none: At = { total: 0, count: 0, last: -1 }
-  const blds = city.buildings.map((b, i) => {
-    const [bx, bz] = SPOTS[b.district]
-    return { b, side: plots[i].side, x: bx * PITCH + plots[i].x, z: bz * PITCH + plots[i].z, bx: bx * PITCH, bz: bz * PITCH, seed: Math.floor(rnd() * 90), full: height(b, b.peak), h: 0, goal: 0, lit: 0, pulse: 0, now: none }
-  })
-  const box = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
-  const info = new InstancedBufferAttribute(new Float32Array(N * 3), 3) // seed, lit windows, glow of a new charge
-  const towerBox = box.clone()
-  towerBox.setAttribute('aI', info)
-  const uNight = { value: o.night ? 1 : 0 }
+  type Piece = Part & { b: number; i: number; shown: number; lit: number } // its building, its place in the pool
+  const blds = city.buildings.map((b) => ({
+    b, name: b.name, x: 0, z: 0, side: 1, top: 1, parts: [] as Piece[], seed: Math.floor(rnd() * 90), s: -1, goal: 0, lit: 0, wantLit: 0, pulse: 0, drawn: -1, now: none,
+  }))
+  const monthly = blds.flatMap((b, i) => (b.b.monthly ? [i] : []))
+  const shapes: Record<Shape, Geometry> = {
+    box: new BoxGeometry(1, 1, 1), tow: new BoxGeometry(1, 1, 1), cyl: new CylinderGeometry(0.5, 0.5, 1, 16), tub: new CylinderGeometry(0.5, 0.36, 1, 18), cone: new ConeGeometry(0.5, 1, 14),
+    dome: new SphereGeometry(0.5, 16, 7, 0, 2 * Math.PI, 0, Math.PI / 2), ball: new SphereGeometry(0.5, 10, 8), hoop: new TorusGeometry(0.5, 0.03, 5, 22), tyre: new TorusGeometry(0.4, 0.1, 7, 20),
+    gable: gableGeometry(), text: new PlaneGeometry(1, 1),
+  }
+  const uNight = { value: o.night ? 1 : 0 }, uGlow = { value: 1 }
+  // aG: how much a part glows at night, and the flash of a new charge
+  const solid = lambert(0xffffff)
+  solid.onBeforeCompile = (s) => {
+    s.uniforms.uK = uGlow
+    s.vertexShader = 'attribute vec2 aG;varying vec2 vG;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvG=aG;')
+    s.fragmentShader = 'uniform float uK;varying vec2 vG;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*vG.x*uK+vec3(1.,.78,.42)*vG.y*.35;')
+  }
   const facade = lambert(0xffffff)
-  // Windows are drawn by the shader from the real size of each building, so floors appear as it grows.
+  // The windows of towers are drawn by the shader from the real size of each one, so floors appear as it grows.
   facade.onBeforeCompile = (s) => {
     s.uniforms.uN = uNight
-    s.vertexShader = 'attribute vec3 aI;varying vec3 vI,vP,vS,vO;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      vI=aI;vS=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));vP=position*vS;vO=normal;`)
+    s.vertexShader = 'attribute vec2 aG;attribute float aS;varying vec3 vI,vP,vS,vO;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vI=vec3(aG,aS);vS=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));vP=(position+vec3(0.,.5,0.))*vS;vO=normal;`)
     s.fragmentShader = 'uniform float uN;varying vec3 vI,vP,vS,vO;float hh(vec2 p){return fract(sin(dot(p,vec2(12.99,78.23)))*43758.55);}\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `
       if(abs(vO.y)<.5){
-        bool side=abs(vO.x)>.5;float w=side?vS.z:vS.x,u=(side?vP.z:vP.x)/w+.5,n=max(1.,floor(w/1.35+.01));
-        vec2 g=vec2(u*n,(vP.y-3.2)/1.75),f=fract(g),q=floor(g);
+        bool side=abs(vO.x)>.5;float w=side?vS.z:vS.x,u=(side?vP.z:vP.x)/w+.5,n=max(2.,floor(w/1.35)),fl=vS.y/max(3.,floor(vS.y/1.75)),b=min(3.2,vS.y*.12);
+        vec2 g=vec2(u*n,(vP.y-b)/fl),f=fract(g),q=floor(g);
         float px=max(max(fwidth(g.x),fwidth(g.y)),.001);
         float win=smoothstep(.2,.2+px,f.x)*smoothstep(.2,.2+px,1.-f.x)*smoothstep(.25,.25+px,f.y)*smoothstep(.17,.17+px,1.-f.y);
-        win=mix(win,.33,smoothstep(.35,1.1,px))*step(0.,g.y)*step(g.y,(vS.y-3.2)/1.75-.15);
-        float r=hh(q+floor(vI.x+.5)+(side?17.:0.)+floor(vO.x*3.+vO.z*5.+.5)),on=step(r,vI.y);
-        diffuseColor.rgb*=mix(.72,1.,smoothstep(0.,9.,vP.y));
+        win=mix(win,.33,smoothstep(.35,1.1,px))*step(0.,g.y)*step(g.y,(vS.y-b)/fl-.15);
+        float r=hh(q+floor(vI.z+.5)+(side?17.:0.)+floor(vO.x*3.+vO.z*5.+.5)),on=step(r,vI.x);
+        diffuseColor.rgb*=mix(.78,1.,smoothstep(0.,9.,vP.y));
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.2,.24)+.12*hh(q),win*.82);
-        vec3 warm=mix(vec3(1.,.62,.26),vec3(1.,.86,.6),hh(q+3.));
-        totalEmissiveRadiance+=warm*win*on*uN*(.75+.8*hh(q+9.));
+        totalEmissiveRadiance+=mix(vec3(1.,.62,.26),vec3(1.,.86,.6),hh(q+3.))*win*on*uN*(.75+.8*hh(q+9.));
       }
-      totalEmissiveRadiance+=vec3(1.,.78,.42)*vI.z*smoothstep(vS.y-3.5,vS.y,vP.y)*1.3;`)
+      totalEmissiveRadiance+=vec3(1.,.78,.42)*vI.y*.35;`)
   }
-  const towers = many(towerBox, facade, N)
-  const bases = many(box, lambert(0xffffff), N)
-  const shopLight = new MeshBasicMaterial({ color: 0xffd08a })
-  const shops = many(box, shopLight, N, false)
-  blds.forEach(({ b }, i) => {
-    const c = new Color(o.colors[b.district]).lerp(PLASTER, 0.35) // the app's chart colours, faded like painted walls
-    towers.setColorAt(i, c.clone().offsetHSL((rnd() - 0.5) * 0.03, 0, (rnd() - 0.5) * 0.08))
-    bases.setColorAt(i, c.clone().multiplyScalar(0.72))
-  })
+  // All signs share one picture, with a cell for each text
+  const CW = 256, CH = 64, COLS = 8, ROWS = 32
+  const sheet = document.createElement('canvas')
+  sheet.width = CW * COLS
+  sheet.height = CH * ROWS
+  const ink = sheet.getContext('2d')!
+  const signs = new CanvasTexture(sheet)
+  signs.colorSpace = SRGBColorSpace
+  signs.anisotropy = 4
+  const cells = new Map<string, number[]>()
+  const font = getComputedStyle(o.canvas).fontFamily
+  const cell = ([text, back]: [string, number]) => {
+    const key = `${back} ${text}`, known = cells.get(key)
+    if (known) return known
+    const n = cells.size % (COLS * ROWS), single = text.length < 2, w = single ? CH : CW, x = (n % COLS) * CW, y = Math.floor(n / COLS) * CH
+    ink.fillStyle = `#${new Color(back).getHexString()}`
+    ink.fillRect(x, y, CW, CH)
+    ink.fillStyle = '#fff'
+    ink.textAlign = 'center'
+    ink.textBaseline = 'middle'
+    ink.direction = /[א-ת]/.test(text) ? 'rtl' : 'ltr'
+    let px = single ? 56 : 46, shown = text
+    const fit = () => { ink.font = `600 ${px}px ${font}`; return ink.measureText(shown).width <= w - 14 }
+    while (!fit() && px > 24) px -= 2
+    while (!fit() && shown.length > 3) shown = `${shown.replace(/…$/, '').slice(0, -1).trimEnd()}…`
+    ink.fillText(shown, x + w / 2, y + CH / 2 + 3)
+    const place = [(x + 1) / sheet.width, 1 - (y + CH - 1) / sheet.height, (w - 2) / sheet.width, (CH - 2) / sheet.height]
+    cells.set(key, place)
+    return place
+  }
+  const paper = lambert(0xffffff, { map: signs })
+  paper.onBeforeCompile = (s) => {
+    s.uniforms.uK = uGlow
+    s.vertexShader = 'attribute vec4 aU;attribute vec2 aG;varying vec2 vG;\n' + s.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv=aU.xy+uv*aU.zw;vG=aG;')
+    s.fragmentShader = 'uniform float uK;varying vec2 vG;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*vG.x*uK;')
+  }
 
-  // Roofs: solar water heaters, and a mast with a red light on whatever charges every month
-  const tanks: [number, number, number][] = []
-  blds.forEach((b, i) => {
-    const n = b.side > 6 ? 3 : b.side > 4 ? 1 : 0
-    for (let k = 0; k < n; k++) tanks.push([i, (k % 2 ? 0.24 : -0.24) * b.side, (k > 1 ? 0.24 : -0.2) * b.side])
-  })
-  const monthly = blds.flatMap((b, i) => (b.b.monthly ? [i] : []))
-  const tank = many(new CylinderGeometry(0.5, 0.5, 1.7, 10).rotateZ(Math.PI / 2), lambert(0xf4f1ea), tanks.length)
-  const panel = many(new BoxGeometry(1.7, 0.12, 1.5).rotateX(0.6), lambert(0x24394a), tanks.length)
-  const mast = many(new CylinderGeometry(0.09, 0.12, 1, 6).translate(0, 0.5, 0), lambert(0x5b5b5b), monthly.length)
+  type Pool = { mesh: InstancedMesh; glow: InstancedBufferAttribute; list: Piece[] }
+  let pools = new Map<Shape, Pool>()
+  let sizeOf = (_i: number, _now: At) => 0
+  const gone = new Matrix4().makeScale(0, 0, 0), world = new Matrix4(), tone = new Color()
+  const dropPools = () => { for (const p of pools.values()) { scene.remove(p.mesh); p.mesh.dispose(); p.mesh.geometry.dispose() } }
+  function build(kinds: Kind[]) {
+    const { plots, size } = layout(city, kinds)
+    sizeOf = size
+    dropPools()
+    pools = new Map()
+    cells.clear()
+    const lists = new Map<Shape, Piece[]>()
+    blds.forEach((b, i) => {
+      const [bx, bz] = SPOTS[b.b.district]
+      Object.assign(b, { x: bx * PITCH + plots[i].x, z: bz * PITCH + plots[i].z, side: plots[i].side, s: -1, drawn: -1, top: 0 })
+      b.goal = size(i, b.now)
+      b.parts = kit(kinds[i], b.name, tints[b.b.district].getHex()).map((part) => {
+        const list = lists.get(part.shape) ?? []
+        const piece = { ...part, b: i, i: list.length, shown: -1, lit: -1 }
+        list.push(piece)
+        lists.set(part.shape, list)
+        const e = part.m.elements
+        b.top = Math.max(b.top, e[13] + (Math.abs(e[1]) + Math.abs(e[5]) + Math.abs(e[9])) / 2)
+        return piece
+      })
+    })
+    for (const [shape, list] of lists) {
+      const g = shapes[shape].clone(), glow = new InstancedBufferAttribute(new Float32Array(list.length * 2), 2)
+      g.setAttribute('aG', glow)
+      if (shape === 'tow') g.setAttribute('aS', new InstancedBufferAttribute(new Float32Array(list.map((p) => blds[p.b].seed)), 1))
+      if (shape === 'text') g.setAttribute('aU', new InstancedBufferAttribute(new Float32Array(list.flatMap((p) => cell(p.text!))), 4))
+      const mesh = many(g, shape === 'tow' ? facade : shape === 'text' ? paper : solid, list.length, shape !== 'text')
+      if (shape === 'text') mesh.receiveShadow = false
+      for (const p of list) { mesh.setColorAt(p.i, tone.set(p.color)); mesh.setMatrixAt(p.i, gone) }
+      pools.set(shape, { mesh, glow, list })
+    }
+    signs.needsUpdate = true
+    settle = 3
+  }
 
   // Street lamps, roof lights and cars at night are soft points of light
   const spot = glowTexture()
@@ -190,7 +260,7 @@ export function createCity(city: City, o: Options): CityScene {
     }
   })
   lamps.done()
-  const cars = many(new BoxGeometry(1, 1, 1), lambert(0xffffff), CARS)
+  const cars = many(new BoxGeometry(1, 1, 1), lambert(0xffffff), CARS, false)
   const paint = [0xf5f2ea, 0xd9dcdc, 0x3a4750, 0xb5473a, 0x2f6d8c, 0xe2b33c]
   const fleet = Array.from({ length: CARS }, (_, i) => {
     cars.setColorAt(i, new Color(paint[i % 6]))
@@ -272,11 +342,18 @@ export function createCity(city: City, o: Options): CityScene {
     const r = c.getBoundingClientRect()
     ndc.set(((e.clientX - r.left) / W) * 2 - 1, 1 - ((e.clientY - r.top) / H) * 2)
     ray.setFromCamera(ndc, cam)
-    towers.computeBoundingSphere()
-    bases.computeBoundingSphere()
-    const hit = ray.intersectObjects([towers, bases])[0]
-    if (hit?.instanceId !== undefined) o.onPick(hit.instanceId)
-    else if (chosen >= 0) o.onPick(-1)
+    const all = [...pools.values()]
+    for (const p of all) p.mesh.computeBoundingSphere()
+    const hit = ray.intersectObjects(all.map((p) => p.mesh))[0]
+    if (hit?.instanceId !== undefined) return o.onPick(all.find((p) => p.mesh === hit.object)!.list[hit.instanceId].b)
+    // Small buildings are easy to miss with a finger: the nearest one within reach counts.
+    let best = -1, near = 30
+    blds.forEach((b, i) => {
+      if (b.s < 0.05) return
+      const [x, y] = screen(b.x, b.s * b.top * 0.5, b.z), far = Math.hypot(x - e.clientX + r.left, y - e.clientY + r.top)
+      if (far < near) { near = far; best = i }
+    })
+    if (best >= 0 || chosen >= 0) o.onPick(best)
   }
   const wheel = (e: WheelEvent) => { e.preventDefault(); goal.d *= Math.exp(e.deltaY * 0.001); clamp(); wake() }
   const KEYS: Record<string, ['az' | 'el' | 'd', number]> = { ArrowLeft: ['az', -0.2], ArrowRight: ['az', 0.2], ArrowUp: ['el', 0.1], ArrowDown: ['el', -0.1], '+': ['d', -0.12], '=': ['d', -0.12], '-': ['d', 0.12] }
@@ -344,39 +421,50 @@ export function createCity(city: City, o: Options): CityScene {
     lamps.light.opacity = 0.8 * n
     carLights.light.opacity = n
     beacons.light.opacity = 0.35 + 0.65 * n
-    shopLight.color.setRGB(1, 0.72, 0.38).multiplyScalar(0.45 + 0.75 * n)
+    uGlow.value = 0.06 + n
 
     let changed = false
-    blds.forEach((b, i) => {
-      const before = b.h
-      b.h += (b.goal - b.h) * fast
-      if (Math.abs(b.goal - b.h) < 0.01) b.h = b.goal
-      if (playing && b.h > before + 0.02) b.pulse = Math.min(1, b.pulse + (b.h - before) * 0.5)
-      b.pulse *= Math.exp(-dt * 3)
-      info.setXYZ(i, b.seed, info.getY(i) + (b.lit - info.getY(i)) * fast, b.pulse)
-      if (b.h !== before) changed = true
-    })
-    info.needsUpdate = true
-    if (changed || settle > 0) {
-      settle = changed ? 3 : settle - 1
-      blds.forEach((b, i) => {
-        const on = b.h > 0.05 ? 1 : 0
-        put(towers, i, b.x, 0.5, b.z, on * b.side, Math.max(0.01, b.h), on * b.side)
-        put(bases, i, b.x, 0.5, b.z, on * (b.side + 0.9), Math.min(b.h * 0.98, 3) + 0.001, on * (b.side + 0.9))
-        put(shops, i, b.x, 0.9, b.z, on * (b.side + 1), Math.min(b.h * 0.5, 1.3) + 0.001, on * (b.side + 1))
-      })
-      tanks.forEach(([i, x, z], k) => {
-        const b = blds[i], s = b.h > 5 ? 1 : 0
-        put(tank, k, b.x + x, b.h + 1.5, b.z + z, s, s, s)
-        put(panel, k, b.x + x, b.h + 1, b.z + z + 1.1, s, s, s)
-      })
-      monthly.forEach((i, k) => { const b = blds[i], s = b.h > 1 ? 1 : 0; put(mast, k, b.x, b.h + 0.5, b.z, s, 3 * s, s) })
-      for (const m of [towers, bases, shops, tank, panel, mast]) m.instanceMatrix.needsUpdate = true
+    for (const b of blds) {
+      const before = b.s
+      if (b.s < 0) b.s = b.goal
+      b.s += (b.goal - b.s) * fast
+      if (Math.abs(b.goal - b.s) < 0.004) b.s = b.goal
+      if (playing && b.s > before + 0.004) b.pulse = Math.min(1, b.pulse + (b.s - before) * 1.2)
+      b.pulse = b.pulse < 0.01 ? 0 : b.pulse * Math.exp(-dt * 3)
+      b.lit += (b.wantLit - b.lit) * fast
+      if (Math.abs(b.wantLit - b.lit) < 0.01) b.lit = b.wantLit
+      const look = b.lit + b.pulse * 9
+      for (const p of b.parts) {
+        const { mesh, glow } = pools.get(p.shape)!
+        const show = b.now.count && (!p.from || b.now.total > p.from) ? 1 : 0, had = p.shown
+        if (had < 0) p.shown = show
+        else if (had !== show) { p.shown += (show - had) * fast; if (Math.abs(show - p.shown) < 0.01) p.shown = show }
+        if (b.s !== before || had !== p.shown) {
+          changed = true
+          if (b.s < 0.05 || p.shown < 0.02) mesh.setMatrixAt(p.i, gone)
+          else {
+            world.compose(pos.set(b.x, 0.52, b.z), quat, scl.setScalar(b.s)).multiply(p.m)
+            if (p.shown < 1) for (let k = 0; k < 12; k++) world.elements[k] *= p.shown
+            mesh.setMatrixAt(p.i, world)
+          }
+          mesh.instanceMatrix.needsUpdate = true
+        }
+        if (b.drawn === look) continue
+        glow.setXY(p.i, p.shape === 'tow' ? b.lit * 0.62 : p.glow * b.lit, b.pulse)
+        glow.needsUpdate = true
+        if (p.color !== GLASS || p.lit === b.lit) continue
+        p.lit = b.lit
+        mesh.setColorAt(p.i, tone.copy(UNLIT).lerp(LIT, b.lit))
+        mesh.instanceColor!.needsUpdate = true
+      }
+      b.drawn = look
     }
+    if (changed) settle = 3
+    else if (settle > 0) settle--
     monthly.forEach((i, k) => {
       const b = blds[i]
-      const on = b.h > 1 && b.lit > 0.1 ? (o.still ? 1 : 0.35 + 0.65 * Math.max(0, Math.sin(time * 2.2 + k))) : 0
-      beacons.set(k, b.x, b.h + 3.8, b.z, on, on * 0.16, on * 0.1)
+      const on = b.s > 1 && b.lit > 0.1 ? (o.still ? 1 : 0.35 + 0.65 * Math.max(0, Math.sin(time * 2.2 + k))) : 0
+      beacons.set(k, b.x, b.s * b.top + 1.4, b.z, on, on * 0.16, on * 0.1)
     })
     beacons.done()
 
@@ -392,6 +480,7 @@ export function createCity(city: City, o: Options): CityScene {
       put(trunks, i, t.x, 0.55, t.z, s, s, s)
       put(crowns, i, t.x, 0.55, t.z, s, s * 1.15, s)
     })
+    sun.shadow.needsUpdate = growing // nothing else that casts a shadow moves
     if (growing) trunks.instanceMatrix.needsUpdate = crowns.instanceMatrix.needsUpdate = true
 
     fleet.forEach((f, i) => {
@@ -439,7 +528,7 @@ export function createCity(city: City, o: Options): CityScene {
     })
     if (chosen < 0) return
     const b = blds[chosen], w = o.tag.offsetWidth
-    const [x, y] = screen(b.x, b.h + 6, b.z)
+    const [x, y] = screen(b.x, b.s * b.top + 1, b.z)
     o.tag.style.transform = `translate(${Math.max(8, Math.min(W - w - 8, x - w / 2))}px,${Math.max(16, y - 30)}px)`
   }
 
@@ -448,32 +537,34 @@ export function createCity(city: City, o: Options): CityScene {
     if (!raf && !dead) { last = 0; raf = requestAnimationFrame(frame) }
   }
 
+  build(o.kinds)
   resize.observe(c)
   size()
   return {
     setDay(d, isPlaying) {
       day = d
       playing = isPlaying
-      for (const b of blds) {
+      blds.forEach((b, i) => {
         b.now = at(b.b, day)
-        b.goal = b.now.count ? height(b.b, b.now.total) : 0
-        b.lit = b.now.count && quietDays(city, b.b, day, b.now) <= LIT_DAYS ? 0.62 : 0.03
-      }
+        b.goal = sizeOf(i, b.now)
+        b.wantLit = b.now.count && quietDays(city, b.b, day, b.now) <= LIT_DAYS ? 1 : 0.04
+      })
       wantTrees = treesOn(city, day)
       wake()
     },
     setNight(on) { night = on; wake() },
+    setKinds(kinds) { build(kinds); wake() },
     select(i) {
       chosen = i
       ring.visible = i >= 0
       if (i < 0) Object.assign(goal, { x: 0, y: 6, z: 0, d: 1, el: 0.62 })
       else {
         const b = blds[i]
-        // Look from the open side of its block, turning the short way
-        const near = 0.3 + b.full / 240
-        const az = Math.atan2(b.x - b.bx * 0.93, b.z - b.bz * 0.93)
-        Object.assign(goal, { x: b.x, z: b.z, y: b.full * 0.5 - fit * near * (tall ? 0.09 : 0.02), d: near, el: 0.5, az: az + Math.round((view.az - az) / (2 * Math.PI)) * 2 * Math.PI })
-        const r = (b.side + 2) * 0.85
+        const tallness = b.side * b.top, near = 0.1 + Math.max(b.side, tallness * 0.8) / 72
+        // Look at its front, a little from the side, turning the short way
+        const az = 0.5 + Math.round((view.az - 0.5) / (2 * Math.PI)) * 2 * Math.PI
+        Object.assign(goal, { x: b.x, z: b.z, y: tallness * 0.5 - fit * near * (tall ? 0.09 : 0.02), d: near, el: 0.42, az })
+        const r = (b.side + 1) * 0.8
         ring.position.set(b.x, 0.75, b.z)
         ring.scale.set(r, 1, r)
       }
@@ -494,11 +585,23 @@ export function createCity(city: City, o: Options): CityScene {
         if (x instanceof InstancedMesh) x.dispose()
         if (x instanceof Mesh || x instanceof Points) { x.geometry.dispose(); (x.material as Material).dispose() }
       })
+      for (const g of Object.values(shapes)) g.dispose()
+      signs.dispose()
       spot.dispose()
       gl.dispose()
       gl.forceContextLoss()
     },
   }
+}
+
+/** A pitched roof: 1 wide, 1 deep, 1 high, around its middle. */
+function gableGeometry() {
+  const v = [[-0.5, 0, 0.5], [0.5, 0, 0.5], [0, 1, 0.5], [-0.5, 0, -0.5], [0.5, 0, -0.5], [0, 1, -0.5]]
+  const faces = [0, 1, 2, 4, 3, 5, 1, 4, 5, 1, 5, 2, 3, 0, 2, 3, 2, 5, 0, 3, 4, 0, 4, 1]
+  const g = new BufferGeometry()
+  g.setAttribute('position', new BufferAttribute(new Float32Array(faces.flatMap((i) => [v[i][0], v[i][1] - 0.5, v[i][2]])), 3))
+  g.computeVertexNormals()
+  return g
 }
 
 function glowTexture() {

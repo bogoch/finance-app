@@ -1,6 +1,6 @@
 import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveRecurring, saveRule, saveSettings, txsOf, withRecurring, type Data, saveRules } from '../src/lib/store.ts'
+import { addBankRows, cached, clearAll, deleteRule, dismiss, enqueue, load, mergeSettings, saveKind, saveRecurring, saveRule, saveSettings, txsOf, withRecurring, type Data, saveRules } from '../src/lib/store.ts'
 import { parseBankSheet, toSheetRows } from '../src/lib/bank.ts'
 import { expectedCharges, findRecurring, hiddenRecurring } from '../src/lib/recurring.ts'
 import { startScrape } from '../src/lib/github.ts'
@@ -530,4 +530,20 @@ test('broken category budgets are ignored, and an unrelated save leaves them alo
   }
   sheet._settings = [['key', 'value'], ['categoryBudgets', '{"אוכל בחוץ":"800","ביטוחים":-1}']]
   assert.deepEqual((await load('ID')).settings.categoryBudgets, { 'אוכל בחוץ': 800 })
+})
+
+test('picked buildings: one settings key, back to the guess removes it, broken values are ignored', async () => {
+  threeRows()
+  sheet._settings = [['key', 'value'], ['budget', 900]]
+  const d = await load('ID')
+  await saveSettings('ID', d, { budget: 7 })
+  assert.equal(setting('buildingKinds'), undefined)
+  await Promise.all([saveKind('ID', d, 'a', 'bank'), saveKind('ID', d, 'b', 'fuel')])
+  assert.deepEqual((await load('ID')).settings.buildingKinds, { a: 'bank', b: 'fuel' })
+  await saveKind('ID', d, 'a', null)
+  assert.equal(setting('buildingKinds'), '{"b":"fuel"}')
+  for (const bad of ['', '{', 'null', '[]', '5']) {
+    sheet._settings = [['key', 'value'], ['buildingKinds', bad]]
+    assert.deepEqual((await load('ID')).settings.buildingKinds, {}, bad)
+  }
 })

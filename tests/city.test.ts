@@ -2,7 +2,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { rowsToTxs } from '../src/lib/model.ts'
-import { MAX_BUILDINGS, MAX_DISTRICTS, MAX_TREES, SMALL, at, buildCity, dateAt, layout, perMonth, quietDays, treesOn, type City } from '../src/lib/city.ts'
+import { MAX_BUILDINGS, MAX_DISTRICTS, MAX_TREES, SMALL, at, buildCity, dateAt, layout, perMonth, quietDays, treesOn, YARD, type City } from '../src/lib/city.ts'
+import { KINDS, kindOf, type Kind } from '../src/lib/kinds.ts'
+import { kit } from '../src/city/kits.ts'
 
 const H = ['date', 'amount', 'description', 'memo', 'category', 'account', 'hash', 'comment', 'scraped at', 'scraped by', 'identifier', 'chargedCurrency']
 let n = 0
@@ -79,20 +81,42 @@ test('a bank merchant is not called quiet for days the file does not cover', () 
   assert.ok(quietDays(c, cafe, last(c), at(cafe, last(c))) > 100)
 })
 
-test('buildings fit in their block without touching, and volume follows the money', () => {
+test('buildings fit in their block without touching, whatever they are, and more money is bigger', () => {
   const names = 'אבגדהוזחטיכלמ'.split('')
   const even = city(names.map((k) => r('05/12/2026', -500, `חנות ${k}`)))!
   const mixed = city([b('01/12/2026', -5000, 'שכר דירה'), r('05/12/2026', -300, 'רמי לוי'), r('05/12/2026', -1200, 'שופרסל')])!
-  for (const c of [even, mixed]) {
-    const { plots } = layout(c)
+  const one = city([b('01/12/2026', -90000, 'שכר דירה')])!
+  for (const c of [even, mixed, one]) for (const kind of [null, ...Object.keys(KINDS)] as (Kind | null)[]) {
+    const { plots } = layout(c, c.buildings.map((x) => kind ?? x.guess))
     plots.forEach((p, i) => {
-      assert.ok(Math.abs(p.x) + p.side / 2 <= 20.01 && Math.abs(p.z) + p.side / 2 <= 20.01)
+      assert.ok(p.side > 1.5 && p.side <= 15.01 && Math.abs(p.x) + p.side / 2 <= YARD / 2 + 0.01 && Math.abs(p.z) + p.side / 2 <= YARD / 2 + 0.01)
       plots.forEach((q, j) => {
         if (i < j && c.buildings[i].district === c.buildings[j].district) assert.ok(Math.max(Math.abs(p.x - q.x), Math.abs(p.z - q.z)) >= (p.side + q.side) / 2)
       })
     })
   }
-  const { plots, height } = layout(mixed)
-  const volume = (name: string) => { const i = mixed.buildings.findIndex((x) => x.name === name); return plots[i].side ** 2 * (height(mixed.buildings[i], mixed.buildings[i].peak) - 3.4) }
-  assert.ok(Math.abs(volume('שופרסל') / volume('רמי לוי') - 4) < 0.01)
+  const { plots, size } = layout(mixed, mixed.buildings.map((x) => x.guess))
+  const i = (name: string) => mixed.buildings.findIndex((x) => x.name === name)
+  assert.ok(plots[i('שופרסל')].side > plots[i('רמי לוי')].side)
+  assert.equal(size(i('שופרסל'), { total: 0, count: 0, last: -1 }), 0)
+  assert.ok(size(i('שופרסל'), { total: -20, count: 1, last: 0 }) > 1) // refunded more than it was charged: still standing
+})
+
+test('the building comes from the name, then the category, then a regular one', () => {
+  for (const [name, category, want] of [
+    ['פז אפליקציית יילו', 'רכב ותחבורה', 'fuel'], ['דלק מנטה', 'רכב ותחבורה', 'fuel'], ['פזגז', 'דיור וחשבונות', 'gas'], ['PANGO', 'רכב ותחבורה', 'parking'],
+    ['סופר-פארם דיזנגוף', 'בריאות', 'pharm'], ['קפה לנדוור', 'אוכל בחוץ', 'cafe'], ['מסעדת הדגים', 'אוכל בחוץ', 'food'], ['UBER *EATS', 'אוכל בחוץ', 'burger'], ['UBER TRIP', 'רכב ותחבורה', 'taxi'],
+    ['רמי לוי שיווק', 'סופר ומכולת', 'super'], ['רמי לוי תקשורת', 'מנויים', 'antenna'], ['NETFLIX.COM', 'מנויים', 'screen'], ['העברה ב BIT', 'העברות', 'bank'], ['BITBUCKET', 'מנויים', 'tower'],
+    ['AMAZON MKTPL', 'קניות אונליין', 'parcel'], ['משהו אחר', 'אחר', 'tower'], ['מפזרים', 'אחר', 'tower'], ['x', 'constructor', 'tower'],
+  ]) assert.equal(kindOf(name, category), want, name)
+  const c = city([r('02/12/2026', -80, 'ארומה'), r('02/12/2026', -200, 'סונול')])!
+  assert.deepEqual([find(c, 'ארומה').guess, find(c, 'סונול').guess], ['cafe', 'fuel'])
+})
+
+test('every building can be made, inside its plot', () => {
+  for (const k of Object.keys(KINDS) as Kind[]) {
+    const parts = kit(k, 'שם', 0x888888)
+    assert.ok(parts.some((p) => !p.from), k)
+    for (const p of parts) assert.ok(p.m.elements.every(Number.isFinite) && Math.abs(p.m.elements[12]) < 0.65 && Math.abs(p.m.elements[14]) < 0.65 && p.m.elements[13] < 4.2, k)
+  }
 })
