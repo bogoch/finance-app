@@ -2,6 +2,7 @@
 // and the money that was left grows the park. Pure logic, no DOM and no 3D here.
 import { INCOME, NON_SPENDING, addMonths, displayName, isSpending, merchantKey, monthKey, upTo, type Tx } from './model.ts'
 import { bankAsOf, findRecurring } from './recurring.ts'
+import { kindOf, volumeOf, type Kind } from './kinds.ts'
 
 export const CITY_MONTHS = 12
 export const MAX_DISTRICTS = 8
@@ -17,10 +18,11 @@ export type Building = {
   name: string
   category: string
   district: number
+  guess: Kind // the building that fits its name or category; the user can pick another
   monthly: boolean
   bank: boolean // its charges come from the bank file, so nothing is known after the file's last day
   charges: { day: number; amount: number; sum: number }[] // positive = money out; sum = so far
-  peak: number // the most it ever reached; its footprint
+  peak: number // the most it ever reached; its plot
 }
 export type District = { name: string; total: number }
 export type City = {
@@ -95,7 +97,7 @@ export function buildCity(all: Tx[], today: string): City | null {
     const latest = list.reduce((a, b) => (b.date > a.date ? b : a))
     return {
       id, list, charges: c, category: latest.category, merchant: merchantKey(latest), name: displayName(latest.description) || latest.category,
-      monthly: monthly.has(latest.merchant), bank: list.every((t) => t.source === 'bank'),
+      guess: kindOf(latest.description, latest.category), monthly: monthly.has(latest.merchant), bank: list.every((t) => t.source === 'bank'),
       peak: Math.max(...c.map((x) => x.sum)), total: c[c.length - 1].sum,
     }
   }).filter((b) => b.peak >= 1) // only refunds: nothing was built
@@ -114,10 +116,10 @@ export function buildCity(all: Tx[], today: string): City | null {
     const inside = made.filter((b) => (rest.length && district === districts.length - 1 ? rest.some(([c]) => c === b.category) : b.category === d.name)).sort((a, b) => b.peak - a.peak)
     const big = inside.length > MAX_BUILDINGS ? inside.slice(0, MAX_BUILDINGS - 1) : inside
     const small = inside.slice(big.length)
-    for (const { id, merchant, name, category, monthly, bank, charges, peak } of big) buildings.push({ id, merchant, name, category, district, monthly, bank, charges, peak })
+    for (const { id, merchant, name, category, guess, monthly, bank, charges, peak } of big) buildings.push({ id, merchant, name, category, district, guess, monthly, bank, charges, peak })
     if (small.length) {
       const c = charges(small.flatMap((b) => b.list), start)
-      buildings.push({ id: `${d.name}\n*`, merchant: null, name: `עוד ${small.length} בתי עסק קטנים`, category: d.name, district, monthly: false, bank: small.every((b) => b.bank), charges: c, peak: Math.max(1, ...c.map((x) => x.sum)) })
+      buildings.push({ id: `${d.name}\n*`, merchant: null, name: `עוד ${small.length} בתי עסק קטנים`, category: d.name, district, guess: 'tower', monthly: false, bank: small.every((b) => b.bank), charges: c, peak: Math.max(1, ...c.map((x) => x.sum)) })
     }
   })
 
@@ -163,39 +165,44 @@ export function perMonth(c: City, b: Building, day: number): { month: string; to
 }
 
 export const BLOCK = 46
-const YARD = BLOCK - 6
-export const TALLEST = 62
+export const YARD = BLOCK - 5
+const WIDEST = 15 // also keeps the tallest building under the top of the screen
+const SMALLEST = 3
 export type Plot = { x: number; z: number; side: number }
 
 /**
  * Where buildings stand, relative to the middle of their block, and how wide they are.
- * side grows with money^¼ and height with money^½, so the volume is in proportion to the money.
- * All sides shrink together until the fullest block fits.
+ * More money, bigger building. The width follows the fourth root, so small merchants stay big enough to recognise.
+ * All of them shrink together until the fullest block fits. In a block the biggest stand at the back.
  */
-export function layout(c: City): { plots: Plot[]; height: (b: Building, total: number) => number } {
-  const top = Math.max(...c.buildings.map((b) => b.peak))
-  for (let widest = 14; ; widest *= 0.95) {
-    const side = (b: Building) => Math.max(1.6, widest * (b.peak / top) ** 0.25)
+export function layout(c: City, kinds: Kind[]): { plots: Plot[]; size: (i: number, now: At) => number } {
+  const bulk = (i: number, total: number) => (Math.max(1, total) / volumeOf(kinds[i])) ** 0.25
+  const all = c.buildings.map((b, i) => ({ i, district: b.district, bulk: bulk(i, b.peak) }))
+  let scale = WIDEST / Math.max(...all.map((b) => b.bulk))
+  for (let least = SMALLEST; ; scale *= 0.97, least *= 0.99) {
+    const side = (b: { bulk: number }) => Math.max(least, scale * b.bulk)
     const plots: Plot[] = []
     let fits = true
     for (let d = 0; d < c.districts.length; d++) {
-      const list = c.buildings.map((b, i) => ({ i, s: side(b) + 1.6, d: b.district })).filter((b) => b.d === d)
+      const list = all.filter((b) => b.district === d).sort((a, b) => b.bulk - a.bulk)
       const perRow = Math.ceil(Math.sqrt(list.length))
       const rows = Array.from({ length: Math.ceil(list.length / perRow) }, (_, r) => list.slice(r * perRow, (r + 1) * perRow))
-      const depth = rows.reduce((s, r) => s + Math.max(...r.map((b) => b.s)), 0)
-      if (depth > YARD || rows.some((r) => r.reduce((s, b) => s + b.s, 0) > YARD)) fits = false
+      const depth = rows.reduce((s, r) => s + side(r[0]) + 1.4, 0)
+      const width = (r: typeof list) => r.reduce((s, b) => s + side(b) + 1, 0)
+      if (depth > YARD || rows.some((r) => width(r) > YARD)) fits = false
       let z = -YARD / 2
       for (const r of rows) {
-        const deep = Math.max(...r.map((b) => b.s)) + (YARD - depth) / rows.length
-        const gap = (YARD - r.reduce((s, b) => s + b.s, 0)) / r.length
+        const deep = side(r[0]) + 1.4 + (YARD - depth) / rows.length
+        const gap = 1 + (YARD - width(r)) / r.length
         let x = -YARD / 2
         for (const b of r) {
-          plots[b.i] = { x: x + (b.s + gap) / 2, z: z + deep / 2, side: b.s - 1.6 }
-          x += b.s + gap
+          const s = side(b)
+          plots[b.i] = { x: x + (s + gap) / 2, z: z + deep / 2, side: s }
+          x += s + gap
         }
         z += deep
       }
     }
-    if (fits || widest < 2) return { plots, height: (b, total) => (3.4 + (TALLEST * Math.max(0, total)) / Math.sqrt(top * b.peak)) }
+    if (fits) return { plots, size: (i, now) => (now.count ? Math.max(least, scale * bulk(i, now.total)) : 0) }
   }
 }

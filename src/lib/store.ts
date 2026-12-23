@@ -80,6 +80,16 @@ function parseAliases(v: unknown): Record<string, string> {
   }
 }
 
+function parseKinds(v: unknown): Record<string, string> {
+  try {
+    const o = JSON.parse(String(v))
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return {}
+    return Object.fromEntries(Object.entries(o).filter((e): e is [string, string] => typeof e[1] === 'string'))
+  } catch {
+    return {}
+  }
+}
+
 function parseNames(v: unknown): string[] {
   try {
     const list = JSON.parse(String(v))
@@ -105,6 +115,7 @@ function parseSettings(rows: unknown[][]): Settings {
     }
     if (k === 'aliases') s.aliases = parseAliases(v)
     if (k === 'notRecurring') s.notRecurring = parseNames(v)
+    if (k === 'buildingKinds') s.buildingKinds = parseKinds(v)
     if (k === 'categoryBudgets') {
       try {
         budgets = JSON.parse(String(v))
@@ -280,6 +291,7 @@ export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shown
   if (JSON.stringify(next.aliases) !== JSON.stringify(now.aliases)) values.set('aliases', JSON.stringify(next.aliases))
   if (JSON.stringify(next.notRecurring) !== JSON.stringify(now.notRecurring)) values.set('notRecurring', JSON.stringify(next.notRecurring))
   if (JSON.stringify(next.categoryBudgets) !== JSON.stringify(now.categoryBudgets)) values.set('categoryBudgets', JSON.stringify(next.categoryBudgets))
+  if (JSON.stringify(next.buildingKinds) !== JSON.stringify(now.buildingKinds)) values.set('buildingKinds', JSON.stringify(next.buildingKinds))
   const [header = ['key', 'value'], ...body] = rows
   const out = body.map((r) => (values.has(r[0]) ? [r[0], values.get(r[0]), ...r.slice(2)] : r))
   for (const [k, v] of values) if (!body.some((r) => r[0] === k)) out.push([k, v])
@@ -306,6 +318,13 @@ export const withRecurring = (s: Settings, merchant: string, recurring: boolean)
 
 export const saveRecurring = (sheetId: string, d: Data, merchant: string, recurring: boolean): Promise<Data> =>
   saveSettings(sheetId, d, (now) => ({ notRecurring: withRecurring(now, merchant, recurring).notRecurring }))
+
+/** The building the user picked for a merchant in the city. null goes back to the guess. */
+export const saveKind = (sheetId: string, d: Data, merchant: string, kind: string | null): Promise<Data> =>
+  saveSettings(sheetId, d, (now) => {
+    const { [merchant]: _, ...others } = now.buildingKinds
+    return { buildingKinds: kind ? { ...others, [merchant]: kind } : others }
+  })
 
 export function dismiss(sheetId: string, d: Data, id: string): Promise<Data> {
   return enqueue(async () => {
