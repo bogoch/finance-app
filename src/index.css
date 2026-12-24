@@ -583,3 +583,29 @@ ol.steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; }
 .city-entry span span { font-size: 0.875rem; color: #c5cad0; }
 .city-entry svg { flex: none; inline-size: 150px; block-size: 72px; }
 .shell:has(.city) > :is(.topbar, .tabbar, .pull, .banner) { display: none; }
+
+/* Questions */
+.ask-entry { display: flex; align-items: center; gap: 10px; min-block-size: 52px; padding: 0 16px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--text-2); text-decoration: none; }
+.ask-entry span { flex: 1; min-inline-size: 0; }
+.ask-entry .icon { flex: none; }
+.ask-entry:active { background: var(--surface-2); }
+.ask { inline-size: 100%; max-inline-size: 720px; margin-inline: auto; }
+.ask-form { display: flex; align-items: flex-end; gap: 10px; }
+.ask-form .field { flex: 1; min-inline-size: 0; }
+.ask-form .btn { flex: none; min-block-size: 46px; }
+.ask-examples { margin-block-start: 14px; }
+.ask-examples .chip { padding-block: 8px; text-align: start; }
+.ask-privacy { margin-block-start: 6px; font-size: 0.9rem; }
+.ask-item h2 { font-size: 0.95rem; font-weight: 550; color: var(--text-2); overflow-wrap: anywhere; margin-block-end: 6px; }
+.ask-text { font-size: 1.1rem; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+.ask-result { margin-block-start: 14px; padding-block-start: 12px; border-block-start: 1px solid var(--line); }
+.ask-total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.ask-total > span { min-inline-size: 0; overflow-wrap: anywhere; }
+.ask-total b { flex: none; font-weight: 600; }
+.ask-label { display: block; font-weight: 600; }
+.ask-rows { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ask-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: baseline; }
+.ask-name { min-inline-size: 0; overflow-wrap: anywhere; }
+.ask-tx { padding-block-start: 6px; }
+.ask-day { padding-inline: 6px; }
+.ask-note { margin-block-start: 12px; color: var(--warn-ink); }

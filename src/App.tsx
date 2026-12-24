@@ -11,12 +11,13 @@ import { SettingsScreen } from './screens/Settings.tsx'
 import { Recurring } from './screens/Recurring.tsx'
 import { Forward } from './screens/Forward.tsx'
 import { City } from './screens/City.tsx'
+import { Ask } from './screens/Ask.tsx'
 import { errorText, Icon, skipDeadSheetEntry } from './ui.tsx'
 
-type Route = 'home' | 'tx' | 'months' | 'recurring' | 'forward' | 'city' | 'settings'
+type Route = 'home' | 'tx' | 'months' | 'recurring' | 'forward' | 'city' | 'ask' | 'settings'
 const routeFromHash = (): Route => {
   const h = location.hash.replace('#/', '')
-  return (['tx', 'months', 'recurring', 'forward', 'city', 'settings'] as const).includes(h as any) ? (h as Route) : 'home'
+  return (['tx', 'months', 'recurring', 'forward', 'city', 'ask', 'settings'] as const).includes(h as any) ? (h as Route) : 'home'
 }
 
 /** A short message at the bottom. With undo it stays longer and offers "ביטול", then says `undone`. */
@@ -292,7 +293,7 @@ export function App() {
   return (
     <div class="shell">
       <header class="topbar">
-        <h1>{{ home: 'הכסף שלי', tx: 'עסקאות', months: 'השוואה בין חודשים', recurring: 'חיובים קבועים', forward: 'הכסף הפנוי', city: 'העיר שלך', settings: 'הגדרות' }[route]}</h1>
+        <h1>{{ home: 'הכסף שלי', tx: 'עסקאות', months: 'השוואה בין חודשים', recurring: 'חיובים קבועים', forward: 'הכסף הפנוי', city: 'העיר שלך', ask: 'שאלות על ההוצאות', settings: 'הגדרות' }[route]}</h1>
         <span class="top-actions">
           <button class="icon-btn" aria-label={hidden ? 'הצגת סכומים' : 'הסתרת סכומים'} aria-pressed={hidden} onClick={toggleHidden}>
             <Icon name={hidden ? 'eyeoff' : 'eye'} />
@@ -358,6 +359,7 @@ function Screen({ route, ctx, txQuery, txMonth }: { route: Route; ctx: Ctx; txQu
   if (route === 'recurring') return <Recurring ctx={ctx} txs={txs} />
   if (route === 'forward') return <Forward txs={txs} budget={ctx.data.settings.budget} />
   if (route === 'city') return <City ctx={ctx} txs={txs} />
+  if (route === 'ask') return <Ask ctx={ctx} txs={txs} />
   if (route === 'settings') return <SettingsScreen ctx={ctx} txs={txs} />
   return <Home ctx={ctx} txs={txs} />
 }

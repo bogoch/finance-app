@@ -1,6 +1,8 @@
-// The one server-side part of the app: asks Claude which category and which city building fit a merchant.
-// It answers only the owner. The Claude key is not here: calls go through the claude-gateway Worker, which
+// The one server-side part of the app. It asks Claude which category and which city building fit a merchant
+// (/merchants), and to understand and word free questions about the money (/questions/...). It answers only the owner. The Claude key is not here: calls go through the claude-gateway Worker, which
 // also records the cost and enforces the spending caps. Nothing is stored or logged.
+
+import { STEPS } from './questions.js'
 
 const ORIGINS = ['https://bogoch.github.io', 'http://localhost:5173']
 const MAX_BYTES = 20_000
@@ -25,13 +27,13 @@ async function tokenInfo(token, fetcher) {
 }
 
 /** The body as text, or null when it is too big: the length header can be missing or wrong. */
-async function readLimited(request) {
+async function readLimited(request, max) {
   if (!request.body) return ''
   const decoder = new TextDecoder()
   let size = 0, text = ''
   for await (const chunk of request.body) {
     size += chunk.length
-    if (size > MAX_BYTES) return null
+    if (size > max) return null
     text += decoder.decode(chunk, { stream: true })
   }
   return text + decoder.decode()
@@ -39,6 +41,14 @@ async function readLimited(request) {
 
 const isText = (v) => typeof v === 'string' && v.trim() !== '' && v.length <= MAX_LENGTH
 const isList = (v, max) => Array.isArray(v) && v.length > 0 && v.length <= max && v.every(isText)
+
+function json(text) {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
 
 function parse(text) {
   try {
@@ -56,7 +66,10 @@ export async function handle(request, env, fetcher = fetch) {
   const headers = { 'cache-control': 'no-store', vary: 'origin', ...(ORIGINS.includes(origin) && { 'access-control-allow-origin': origin }) }
   const reply = (status, body) => Response.json(body, { status, headers })
 
-  if (new URL(request.url).pathname !== '/merchants') return reply(404, { error: 'not_found' })
+  const { pathname } = new URL(request.url)
+  const name = /^\/questions\/(\w+)$/.exec(pathname)?.[1]
+  const step = name && Object.hasOwn(STEPS, name) ? STEPS[name] : null
+  if (pathname !== '/merchants' && !step) return reply(404, { error: 'not_found' })
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: { ...headers, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '86400' } })
   }
@@ -75,8 +88,15 @@ export async function handle(request, env, fetcher = fetch) {
   const allowed = (env.ALLOWED_EMAIL ?? '').trim().toLowerCase()
   if (!allowed || String(who.email_verified) !== 'true' || String(who.email).toLowerCase() !== allowed) return reply(403, { error: 'not_allowed' })
 
-  const text = await readLimited(request)
+  const text = await readLimited(request, step?.maxBytes ?? MAX_BYTES)
   if (text === null) return reply(413, { error: 'too_big' })
+  if (step) {
+    const body = json(text)
+    if (!step.valid(body)) return reply(400, { error: 'bad_request' })
+    const answer = await env.CLAUDE.ask({ app: 'finance-app', model: 'haiku', effort: 'low', ...step.request(body) }).catch(() => null)
+    if (!answer?.ok) return reply(502, { error: String(answer?.error ?? 'claude') })
+    return reply(200, step.result(answer.json, body))
+  }
   const asked = parse(text)
   if (!asked) return reply(400, { error: 'bad_request' })
   const { names, categories, kinds } = asked

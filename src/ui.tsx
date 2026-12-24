@@ -70,6 +70,16 @@ export const errorText = (e: unknown) => {
   return message === 'Failed to fetch' ? 'אין חיבור לגיליון. בדוק את האינטרנט ונסה שוב.' : message
 }
 
+const CLAUDE_ERRORS: Record<string, string> = {
+  app_daily_cap: 'הגענו לתקרת ההוצאה היומית. אפשר להמשיך מחר.',
+  monthly_cap: 'הגענו לתקרת ההוצאה החודשית של Claude.',
+  no_credits: 'נגמרו הקרדיטים של Claude.',
+  not_allowed: 'החשבון המחובר לא מורשה להשתמש ב-Claude.',
+}
+
+/** Why a call to Claude failed, when there is something useful to say about it. */
+export const claudeError = (code: string): string | undefined => CLAUDE_ERRORS[code]
+
 /** Scrolls to a section once its screen has rendered, opening it first if it is collapsed. */
 export const scrollToSection = (id: string) =>
   setTimeout(() => {

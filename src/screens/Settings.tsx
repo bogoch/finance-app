@@ -3,7 +3,7 @@ import type { Ctx } from '../App.tsx'
 import { COMPANIES, OTHER, companyOf, count, displayName, quietAccounts, spend, upTo, parseRuleKey, type Settings, type Tx, categoryNameError, categoryResolver, cleanCategoryName, renameError, bankFreshness } from '../lib/model.ts'
 import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
-import { Card, Icon, Name, Total, catColor, since, todayIso, errorText, shortDate, Money } from '../ui.tsx'
+import { Card, Icon, Name, Total, catColor, since, todayIso, errorText, shortDate, Money, claudeError } from '../ui.tsx'
 import { AuthError } from '../lib/google.ts'
 import { merchantQuery } from './Transactions.tsx'
 import { getGhToken, setGhToken, testToken } from '../lib/github.ts'
@@ -177,13 +177,6 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   )
 }
 
-const CLAUDE_ERRORS: Record<string, string> = {
-  app_daily_cap: 'הגענו לתקרת ההוצאה היומית. ימשיך מחר.',
-  monthly_cap: 'הגענו לתקרת ההוצאה החודשית של Claude.',
-  no_credits: 'נגמרו הקרדיטים של Claude.',
-  not_allowed: 'החשבון המחובר לא מורשה להשתמש ב-Claude.',
-}
-
 /** What Claude sorted, so a mistake is easy to find and fix. */
 function ClaudeCard({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   const { busy, error } = ctx.claude
@@ -191,9 +184,9 @@ function ClaudeCard({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
   for (const t of txs) if (t.claude?.used && !sorted.has(t.merchant)) sorted.set(t.merchant, t)
   return (
     <Card title="זיהוי בתי עסק עם Claude">
-      <p class="muted small">בתי עסק שהאפליקציה לא מכירה מקבלים קטגוריה וסוג בניין בעיר מ-Claude. נשלחים רק שמות בתי העסק מהכרטיסים ורשימת הקטגוריות, בלי סכומים ובלי תאריכים. מה שבחרת בעצמך תמיד קובע.</p>
+      <p class="muted small">בתי עסק שהאפליקציה לא מכירה מקבלים קטגוריה וסוג בניין בעיר מ-Claude. נשלחים רק שמות בתי העסק מהכרטיסים ורשימת הקטגוריות, בלי סכומים ובלי תאריכים. מה שבחרת בעצמך תמיד קובע. ב<a href="#/ask">שאלות על ההוצאות</a> נשלחים גם סכומים, ורק כששואלים.</p>
       <p class="small" role="status">
-        {busy ? 'מזהה עכשיו בתי עסק חדשים...' : error ? `הזיהוי האחרון לא הצליח. ${CLAUDE_ERRORS[error] ?? 'ינסה שוב ברענון הבא.'}` : sorted.size ? '' : 'אין כרגע בתי עסק ש-Claude סיווג.'}
+        {busy ? 'מזהה עכשיו בתי עסק חדשים...' : error ? `הזיהוי האחרון לא הצליח. ${claudeError(error) ?? 'ינסה שוב ברענון הבא.'}` : sorted.size ? '' : 'אין כרגע בתי עסק ש-Claude סיווג.'}
       </p>
       {sorted.size > 0 && (
         <details class="setup">
