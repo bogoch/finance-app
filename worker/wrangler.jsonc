@@ -1,0 +1,8 @@
+{
+  // Live at https://finance-merchants.beitar-alerts.workers.dev. ALLOWED_EMAIL is a secret and is set only in Cloudflare.
+  "name": "finance-merchants",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "vars": { "GOOGLE_CLIENT_ID": "334623218166-409q83of7jjfbrst2bqd93c3m27jekqf.apps.googleusercontent.com" },
+  "services": [{ "binding": "CLAUDE", "service": "claude-gateway", "entrypoint": "Claude" }]
+}

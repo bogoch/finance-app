@@ -5,6 +5,7 @@ import { parseBankSheet, toSheetRows } from '../lib/bank.ts'
 import { addBankRows, clearAll, deleteRule, saveSettings } from '../lib/store.ts'
 import { Card, Icon, Name, Total, catColor, since, todayIso, errorText, shortDate, Money } from '../ui.tsx'
 import { AuthError } from '../lib/google.ts'
+import { merchantQuery } from './Transactions.tsx'
 import { getGhToken, setGhToken, testToken } from '../lib/github.ts'
 
 export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
@@ -156,6 +157,7 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
             </ul>
           </Card>
 
+          <ClaudeCard ctx={ctx} txs={txs} />
           <AccountsCard txs={txs} lastRun={ctx.data.lastRun} />
           <InstallCard />
           <GitHubCard />
@@ -172,6 +174,44 @@ export function SettingsScreen({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
         </div>
       </div>
     </div>
+  )
+}
+
+const CLAUDE_ERRORS: Record<string, string> = {
+  app_daily_cap: 'הגענו לתקרת ההוצאה היומית. ימשיך מחר.',
+  monthly_cap: 'הגענו לתקרת ההוצאה החודשית של Claude.',
+  no_credits: 'נגמרו הקרדיטים של Claude.',
+  not_allowed: 'החשבון המחובר לא מורשה להשתמש ב-Claude.',
+}
+
+/** What Claude sorted, so a mistake is easy to find and fix. */
+function ClaudeCard({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
+  const { busy, error } = ctx.claude
+  const sorted = new Map<string, Tx>()
+  for (const t of txs) if (t.claude?.used && !sorted.has(t.merchant)) sorted.set(t.merchant, t)
+  return (
+    <Card title="זיהוי בתי עסק עם Claude">
+      <p class="muted small">בתי עסק שהאפליקציה לא מכירה מקבלים קטגוריה וסוג בניין בעיר מ-Claude. נשלחים רק שמות בתי העסק מהכרטיסים ורשימת הקטגוריות, בלי סכומים ובלי תאריכים. מה שבחרת בעצמך תמיד קובע.</p>
+      <p class="small" role="status">
+        {busy ? 'מזהה עכשיו בתי עסק חדשים...' : error ? `הזיהוי האחרון לא הצליח. ${CLAUDE_ERRORS[error] ?? 'ינסה שוב ברענון הבא.'}` : sorted.size ? '' : 'אין כרגע בתי עסק ש-Claude סיווג.'}
+      </p>
+      {sorted.size > 0 && (
+        <details class="setup">
+          <summary>Claude סיווג {count(sorted.size, 'בית עסק אחד', 'בתי עסק')}</summary>
+          <ul class="cat-list">
+            {[...sorted.values()].map((t) => (
+              <li key={t.merchant}>
+                <span class="cat-label">
+                  <i class="dot" style={{ background: catColor(t.category, ctx.data.settings.categories) }} />
+                  <span><Name>{displayName(t.description)}</Name> <span class="muted small">· {t.category}</span></span>
+                </span>
+                <button class="btn small" aria-label={`לעסקאות של ${displayName(t.description)}`} onClick={() => ctx.go('tx', merchantQuery(t.merchant))}>לתיקון</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </Card>
   )
 }
 

@@ -97,7 +97,7 @@ export function buildCity(all: Tx[], today: string): City | null {
     const latest = list.reduce((a, b) => (b.date > a.date ? b : a))
     return {
       id, list, charges: c, category: latest.category, merchant: merchantKey(latest), name: displayName(latest.description) || latest.category,
-      guess: kindOf(latest.description, latest.category), monthly: monthly.has(latest.merchant), bank: list.every((t) => t.source === 'bank'),
+      guess: kindOf(latest.description, latest.category, latest.claude), monthly: monthly.has(latest.merchant), bank: list.every((t) => t.source === 'bank'),
       peak: Math.max(...c.map((x) => x.sum)), total: c[c.length - 1].sum,
     }
   }).filter((b) => b.peak >= 1) // only refunds: nothing was built

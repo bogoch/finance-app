@@ -1,6 +1,6 @@
 // Loads everything from the sheet, keeps a local cache, and writes changes back.
 import { batchGet, append, ensureTab, overwrite, storedToken, AuthError } from './google.ts'
-import { DEFAULT_SETTINGS, NON_SPENDING, OTHER, categoryResolver, currentBudgets, rowsToTxs, parseDate, type Settings, type Tx } from './model.ts'
+import { DEFAULT_SETTINGS, NON_SPENDING, OTHER, categoryResolver, currentBudgets, rowsToTxs, parseDate, type MerchantGuess, type Settings, type Tx } from './model.ts'
 import { VISIT_KEY } from './visit.ts'
 
 const SHEET_KEY = 'fa.sheetId'
@@ -90,6 +90,17 @@ function parseKinds(v: unknown): Record<string, string> {
   }
 }
 
+function parseGuesses(v: unknown): Record<string, MerchantGuess> {
+  try {
+    const o = JSON.parse(String(v))
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return {}
+    const ok = (g: unknown): g is MerchantGuess => Array.isArray(g) && g.length === 2 && g.every((x) => typeof x === 'string') && !NON_SPENDING.has(g[0])
+    return Object.fromEntries(Object.entries(o).filter((e): e is [string, MerchantGuess] => ok(e[1])))
+  } catch {
+    return {}
+  }
+}
+
 function parseNames(v: unknown): string[] {
   try {
     const list = JSON.parse(String(v))
@@ -116,6 +127,7 @@ function parseSettings(rows: unknown[][]): Settings {
     if (k === 'aliases') s.aliases = parseAliases(v)
     if (k === 'notRecurring') s.notRecurring = parseNames(v)
     if (k === 'buildingKinds') s.buildingKinds = parseKinds(v)
+    if (k === 'merchantGuesses') s.merchantGuesses = parseGuesses(v)
     if (k === 'categoryBudgets') {
       try {
         budgets = JSON.parse(String(v))
@@ -178,7 +190,10 @@ export async function load(sheetId: string): Promise<Data> {
 export function txsOf(d: Data): Tx[] {
   const resolve = categoryResolver(d.settings)
   const hidden = new Set(d.settings.notRecurring)
-  return rowsToTxs(d.rows, new Map(d.rules)).map((t) => ({ ...t, category: resolve(t.category), notRecurring: hidden.has(t.merchant) }))
+  return rowsToTxs(d.rows, new Map(d.rules), d.settings.merchantGuesses).map((t) => ({
+    ...t, category: resolve(t.category), notRecurring: hidden.has(t.merchant),
+    ...(t.claude && { claude: { ...t.claude, category: resolve(t.claude.category) } }),
+  }))
 }
 
 function token() {
@@ -292,6 +307,7 @@ export function mergeSettings(rows: unknown[][], patch: Partial<Settings>, shown
   if (JSON.stringify(next.notRecurring) !== JSON.stringify(now.notRecurring)) values.set('notRecurring', JSON.stringify(next.notRecurring))
   if (JSON.stringify(next.categoryBudgets) !== JSON.stringify(now.categoryBudgets)) values.set('categoryBudgets', JSON.stringify(next.categoryBudgets))
   if (JSON.stringify(next.buildingKinds) !== JSON.stringify(now.buildingKinds)) values.set('buildingKinds', JSON.stringify(next.buildingKinds))
+  if (JSON.stringify(next.merchantGuesses) !== JSON.stringify(now.merchantGuesses)) values.set('merchantGuesses', JSON.stringify(next.merchantGuesses))
   const [header = ['key', 'value'], ...body] = rows
   const out = body.map((r) => (values.has(r[0]) ? [r[0], values.get(r[0]), ...r.slice(2)] : r))
   for (const [k, v] of values) if (!body.some((r) => r[0] === k)) out.push([k, v])
@@ -325,6 +341,14 @@ export const saveKind = (sheetId: string, d: Data, merchant: string, kind: strin
     const { [merchant]: _, ...others } = now.buildingKinds
     return { buildingKinds: kind ? { ...others, [merchant]: kind } : others }
   })
+
+// Google Sheets refuses a cell of more than 50,000 characters, and with it the whole save.
+export const GUESSES_LIMIT = 45_000
+export const guessesFull = (s: Settings) => JSON.stringify(s.merchantGuesses).length > GUESSES_LIMIT
+
+/** Adds what Claude chose. The user's rules and picked buildings are kept elsewhere and always win. */
+export const saveGuesses = (sheetId: string, d: Data, found: Record<string, MerchantGuess>): Promise<Data> =>
+  saveSettings(sheetId, d, (now) => ({ merchantGuesses: { ...now.merchantGuesses, ...found } }))
 
 export function dismiss(sheetId: string, d: Data, id: string): Promise<Data> {
   return enqueue(async () => {

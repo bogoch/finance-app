@@ -224,6 +224,7 @@ function TxDetails({ tx, txs, cats, saving, onChoose, onShowAll }: {
         <dt>חשבון</dt><dd>{tx.account === 'בנק' ? 'בנק' : `כרטיס ${tx.account}`}</dd>
         {tx.description.trim() !== name && <><dt>שם מקורי</dt><dd><Name>{tx.description}</Name></dd></>}
         {tx.memo && <><dt>הערה</dt><dd>{tx.memo}</dd></>}
+        {tx.claude?.used && <><dt>מי סיווג</dt><dd>Claude, לפי שם בית העסק</dd></>}
         {tx.cardCategory && <><dt>קטגוריה של חברת האשראי</dt><dd>{tx.cardCategory}</dd></>}
       </dl>
 
