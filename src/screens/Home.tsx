@@ -8,6 +8,7 @@ import { Card, Icon, Money, Name, Total, catColor, monthName, shortDate, since, 
 import { TxRow, TxSheet, merchantQuery } from './Transactions.tsx'
 import { ForwardFact } from './Forward.tsx'
 import { CityCard } from './City.tsx'
+import { AskEntry } from './Ask.tsx'
 import { UpdateNow } from './UpdateNow.tsx'
 import { WhatsNew } from './WhatsNew.tsx'
 
@@ -156,6 +157,8 @@ export function Home({ ctx, txs }: { ctx: Ctx; txs: Tx[] }) {
           </div>
         )}
       </section>
+
+      {txs.length > 0 && <AskEntry />}
 
       {quiet.length > 0 && (
         <p class="quiet-note">
