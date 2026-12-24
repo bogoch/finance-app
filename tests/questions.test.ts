@@ -111,6 +111,12 @@ test('a wrong number or a failed second call: the app words the answer itself', 
   }
 })
 
+test('single transactions: no sum is sent, and the app can word them itself', async () => {
+  const c = answers({ lookups: [{ ...wolt(), group: 'latest' }], reply: '' }, { text: 'לפני 77 ימים.' })
+  assert.equal((await c.ask('מתי הזמנתי וולט?')).text, 'וולט: WOLT, ₪40, 3 בדצמבר 2026.')
+  assert.ok(!c.asked[1].prompt.includes('"total"'))
+})
+
 test('nothing to look up, or nothing that matches', async () => {
   const none = await answers({ lookups: [], reply: 'אפשר לשאול על הוצאות.' }, null).ask('מה השעה?')
   assert.deepEqual([none.text, none.results], ['אפשר לשאול על הוצאות.', []])

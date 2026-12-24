@@ -153,6 +153,9 @@ const inWords = (iso: string) => new Date(iso.length === 7 ? `${iso}-01` : iso).
 
 export const dmy = (iso: string) => iso.split('-').map(Number).reverse().join('/')
 
+/** Rows that are single transactions, not sums. */
+export const isSingle = (r: Result) => r.group === 'largest' || r.group === 'latest'
+
 /** The results as Claude gets them: rounded, with a stand-in for every name that stays on the device. */
 export function forClaude(results: Result[]) {
   const names: string[] = []
@@ -166,7 +169,7 @@ export function forClaude(results: Result[]) {
     from: inWords(r.from),
     to: inWords(r.to),
     // Next to single transactions the sum only invites a sentence nobody asked for.
-    ...(r.group !== 'largest' && r.group !== 'latest' && { total: Math.round(r.total), transactions: r.txs.length }),
+    ...(!isSingle(r) && { total: Math.round(r.total), transactions: r.txs.length }),
     ...(r.average && { averagePerMonth: Math.round(r.average.perMonth), fullMonthsInAverage: r.average.months }),
     ...(r.group !== 'none' && {
       by: r.group,
@@ -175,7 +178,7 @@ export function forClaude(results: Result[]) {
         amount: Math.round(x.amount),
         ...(x.date ? { date: inWords(x.date) } : { transactions: x.count }),
       })),
-      ...(r.more > 0 && { rowsNotShown: r.more }),
+      ...(r.more > 0 && !isSingle(r) && { rowsNotShown: r.more }),
     }),
   }))
   const [a, b] = sent
@@ -209,7 +212,7 @@ export function numbersAreOurs(text: string, sent: unknown, question: string): b
 
 /** The app's own answer, for when Claude's can't be used. */
 export const plainAnswer = (results: Result[]) =>
-  results.map((r) => `${r.label}: ${r.total < 0 ? 'מינוס ' : ''}₪${fmt(Math.abs(Math.round(r.total)))} (${r.txs.length === 1 ? 'עסקה אחת' : `${r.txs.length} עסקאות`}).`).join('\n')
+  results.map((r) => isSingle(r) && r.rows.length ? `${r.label}: ${r.rows[0].name}, ₪${fmt(Math.round(r.rows[0].amount))}, ${inWords(r.rows[0].date!)}.` : `${r.label}: ${r.total < 0 ? 'מינוס ' : ''}₪${fmt(Math.abs(Math.round(r.total)))} (${r.txs.length === 1 ? 'עסקה אחת' : `${r.txs.length} עסקאות`}).`).join('\n')
 
 export type Answer = { text: string; results: Result[]; notes: string[] }
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Ctx } from '../App.tsx'
 import { count, merchantKey, type Tx } from '../lib/model.ts'
-import { MAX_QUESTION, askQuestion, dmy, type Answer, type Result } from '../lib/questions.ts'
+import { MAX_QUESTION, askQuestion, dmy, isSingle, type Answer, type Result } from '../lib/questions.ts'
 import { Card, Icon, Name, Total, claudeError, dayLabel, monthName, todayIso } from '../ui.tsx'
 import { TxRow, TxSheet, merchantQuery } from './Transactions.tsx'
 
@@ -119,7 +119,7 @@ const rowName = (r: Result, name: string) => (r.group === 'month' ? monthName(na
 function ResultView({ r, cats, today, onOpen }: { r: Result; cats: string[]; today: string; onOpen: (t: Tx) => void }) {
   const [limit, setLimit] = useState(20)
   const max = useMemo(() => Math.max(...r.rows.map((x) => x.amount), 1), [r])
-  const single = r.group === 'largest' || r.group === 'latest'
+  const single = isSingle(r)
   return (
     <div class="ask-result">
       <div class="ask-total">
