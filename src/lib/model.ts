@@ -15,7 +15,11 @@ export type Tx = {
   added: string // the day the row was added to the sheet, YYYY-MM-DD; empty when unknown
   time: number | null // exact purchase time when the card company sends one (ms)
   notRecurring?: boolean // the user said this merchant is not a monthly charge
+  claude?: { category: string; kind: string; used: boolean } // what Claude chose for this merchant, if it was asked; used = the category comes from it
 }
+
+/** What Claude chose for a merchant: its category and its building in the city. */
+export type MerchantGuess = [category: string, kind: string]
 
 export type Settings = {
   budget: number | null
@@ -25,6 +29,7 @@ export type Settings = {
   notRecurring: string[] // merchants the user said are not a monthly charge
   categoryBudgets: Record<string, number> // optional monthly budget per category
   buildingKinds: Record<string, string> // the building the user picked for a merchant in the city
+  merchantGuesses: Record<string, MerchantGuess> // what Claude chose, for merchants the app doesn't recognise
 }
 
 // Categories that are not spending: excluded from totals and charts.
@@ -60,6 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notRecurring: [],
   categoryBudgets: {},
   buildingKinds: {},
+  merchantGuesses: {},
 }
 
 /**
@@ -199,6 +205,7 @@ function ownRule(tx: Pick<Tx, 'merchant' | 'source' | 'amount'>, rules: Map<stri
 export function categorize(
   tx: Pick<Tx, 'merchant' | 'description' | 'cardCategory' | 'source' | 'amount'>,
   rules: Map<string, string>,
+  guess?: string,
 ): string {
   // Card bills in the bank file are always "card payment", even if a rule says otherwise:
   // the card transactions themselves are already counted.
@@ -214,7 +221,7 @@ export function categorize(
     if (CARD_CATEGORY_HINTS[tx.cardCategory]) return CARD_CATEGORY_HINTS[tx.cardCategory]
     if (tx.cardCategory === 'מזון ומשקאות') return 'סופר ומכולת'
   }
-  return OTHER
+  return guess ?? OTHER
 }
 
 // "04/12/2026" or "2026-12-04" or a Sheets serial number -> "2026-12-04"
@@ -241,7 +248,7 @@ function timeFromHash(hash: string): number | null {
   return isFinite(t) ? t : null
 }
 
-export function rowsToTxs(values: unknown[][], rules: Map<string, string>): Tx[] {
+export function rowsToTxs(values: unknown[][], rules: Map<string, string>, guesses: Record<string, MerchantGuess> = {}): Tx[] {
   if (!values.length) return []
   const header = values[0].map((h) => String(h).trim())
   const col = (name: string) => header.indexOf(name)
@@ -276,7 +283,10 @@ export function rowsToTxs(values: unknown[][], rules: Map<string, string>): Tx[]
       added: parseDate(r[c.added]) ?? '',
       time: timeFromHash(String(r[c.hash] ?? '')),
     }
-    out.push({ ...base, category: categorize(base, rules) })
+    const guess = Object.hasOwn(guesses, base.merchant) ? guesses[base.merchant] : undefined
+    const known = categorize(base, rules)
+    const category = guess ? categorize(base, rules, guess[0]) : known
+    out.push({ ...base, category, ...(guess && { claude: { category: guess[0], kind: guess[1], used: category !== known } }) })
   })
   return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.time ?? 0) - (a.time ?? 0)))
 }

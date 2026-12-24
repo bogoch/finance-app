@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { scrollMemory } from './lib/scroll.ts'
 import { signIn, signOut, storedToken, tokenMinutesLeft, hasHint, AuthError, parseSheetId } from './lib/google.ts'
-import { cached, getSheetId, setSheetId, clearAll, load, saveRecurring, txsOf, withRecurring, type Data } from './lib/store.ts'
+import { cached, getSheetId, setSheetId, clearAll, guessesFull, load, saveGuesses, saveRecurring, txsOf, withRecurring, type Data } from './lib/store.ts'
+import { BATCH, askMerchants, unknownMerchants } from './lib/merchants.ts'
+import { OTHER, count } from './lib/model.ts'
 import { Home } from './screens/Home.tsx'
 import { Transactions } from './screens/Transactions.tsx'
 import { Months } from './screens/Months.tsx'
@@ -30,6 +32,8 @@ export type Ctx = {
   /** Says whether a merchant is a monthly charge. Shows at once; goes back and throws if the save fails. */
   setRecurring: (merchant: string, recurring: boolean) => Promise<void>
   go: (r: Route, query?: string, month?: string) => void
+  /** Asking Claude about new merchants: running now, or why the last try failed. */
+  claude: { busy: boolean; error: string | null }
 }
 
 export function App() {
@@ -140,8 +144,39 @@ export function App() {
         silentFailed.current = false
         setNeedAuth(false)
       }
-      setData(await load(id))
+      const d = await load(id)
+      setData(d)
+      void identify(id, d)
     })
+
+  // New merchants are sent to Claude behind the scenes, after a refresh. A failure only shows in the settings,
+  // and the next refresh tries again, but not within 10 minutes.
+  const [claude, setClaude] = useState<Ctx['claude']>({ busy: false, error: null })
+  const asking = useRef(false)
+  const failedAt = useRef(0)
+  const identify = async (id: string, d: Data) => {
+    if (asking.current || Date.now() - failedAt.current < 10 * 60_000 || guessesFull(d.settings)) return
+    const names = unknownMerchants(d, txsOf(d)).slice(0, BATCH * 5)
+    if (!names.length) return
+    asking.current = true
+    setClaude({ busy: true, error: null })
+    let placed = 0
+    let error: string | null = null
+    try {
+      for (let i = 0; i < names.length; i += BATCH) {
+        const found = await askMerchants(names.slice(i, i + BATCH), d.settings.categories)
+        setData(await saveGuesses(id, d, found))
+        placed += Object.values(found).filter(([category, kind]) => category !== OTHER || kind !== 'tower').length
+      }
+    } catch (e) {
+      console.error(e)
+      failedAt.current = Date.now()
+      error = (e as Error).message
+    }
+    asking.current = false
+    setClaude({ busy: false, error })
+    if (placed) setToast((now) => now ?? { text: `Claude זיהה ${count(placed, 'בית עסק אחד', 'בתי עסק')}` })
+  }
 
   // Google tokens last an hour and a browser app gets no refresh token. Renew on the first tap
   // after the token ran out (or in its last 10 minutes): a quick popup with no account picker that
@@ -252,7 +287,7 @@ export function App() {
     )
   }
 
-  const ctx: Ctx = { sheetId, data: shown, setData, run, toast: setToast, setRecurring, go }
+  const ctx: Ctx = { sheetId, data: shown, setData, run, toast: setToast, setRecurring, go, claude }
 
   return (
     <div class="shell">

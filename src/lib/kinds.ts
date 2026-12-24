@@ -64,9 +64,17 @@ const BY_CATEGORY: Record<string, Kind> = {
   'סופר ומכולת': 'super', 'אוכל בחוץ': 'food', 'קניות אונליין': 'parcel', 'בריאות': 'clinic', 'העברות': 'bank', 'עמלות': 'bank', 'ביטוחים': 'insure', 'תרומות': 'heart',
 }
 
-export function kindOf(description: string, category: string): Kind {
+/** The building the name itself points to, if any. */
+export function kindByName(description: string): Kind | undefined {
   const text = description.toLowerCase()
-  return RULES.find(([, re]) => re.test(text))?.[0] ?? (Object.hasOwn(BY_CATEGORY, category) ? BY_CATEGORY[category] : 'tower')
+  return RULES.find(([, re]) => re.test(text))?.[0]
+}
+
+/** `claude` is what Claude chose for the merchant. If the category turned out different, Claude misread the name and the category decides. */
+export function kindOf(description: string, category: string, claude?: { category: string; kind: string }): Kind {
+  const byCategory = Object.hasOwn(BY_CATEGORY, category) ? BY_CATEGORY[category] : undefined
+  const guess = claude && isKind(claude.kind) && claude.kind !== 'tower' && (!byCategory || claude.category === category) ? claude.kind : undefined
+  return kindByName(description) ?? guess ?? byCategory ?? 'tower'
 }
 
 // How much of its plot each building fills, so that the same money looks about the same size whatever the shape.
